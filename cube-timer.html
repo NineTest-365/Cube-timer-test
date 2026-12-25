@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cube timer</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f6;--ink:#14213d;--card:#fff;--go:#00875a;--blue:#0051ba}
+@media(prefers-color-scheme:dark){:root{--bg:#121a2b;--ink:#eef1f6;--card:#1d2840;--go:#3ddc97;--blue:#7fb0ff}}
+body{margin:0 auto;max-width:520px;padding:16px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;text-align:center}
+button{font:inherit;padding:10px 14px;border:2px solid var(--blue);border-radius:8px;background:none;color:var(--ink)}
+#scr{font-size:20px;line-height:1.6;font-weight:600}
+#time{font-size:88px;font-variant-numeric:tabular-nums;padding:24px 0;user-select:none;touch-action:manipulation}
+.go{color:var(--go)}
+#cube{min-height:40px}
+twisty-player{width:100%;height:240px}
+ol{background:var(--card);border-radius:8px;padding:10px;list-style-position:inside}
+</style>
+<button id="con">Connect cube</button> <button id="solved">My cube is solved</button> <button id="new">New scramble</button>
+<p id="msg">No cube? Tap the time to start and stop.</p>
+<p id="scr"></p>
+<div id="time">0.00</div>
+<div id="stats"></div>
+<div id="cube"></div>
+<ol id="list" reversed></ol>
+<button id="clear">Delete last solve</button>
+<script type="module">
+const $=id=>document.getElementById(id);
+let times=[];try{times=JSON.parse(localStorage.cubeTimes||'[]')}catch{}
+let start=0,tick,state='idle',player,pattern,solvedPattern,target,puzzle;
+
+function scramble(){
+  const out=[];let last=-1;
+  while(out.length<20){
+    const f=Math.random()*6|0;
+    if(f===last||(last>=0&&f>>1===last>>1&&f<last))continue;
+    last=f;out.push('UDRLFB'[f]+['',"'",'2'][Math.random()*3|0]);
+  }
+  return out.join(' ');
+}
+function next(){
+  const s=scramble();$('scr').textContent=s;
+  if(solvedPattern){target=solvedPattern.applyAlg(s);state='scrambling';
+    $('msg').textContent='Start from solved and do the scramble.';}
+}
+const avg=n=>{
+  if(times.length<n)return '-';
+  const a=times.slice(-n).sort((x,y)=>x-y).slice(1,-1);
+  return (a.reduce((x,y)=>x+y)/a.length).toFixed(2);
+};
+function show(){
+  $('stats').textContent=`Best ${times.length?Math.min(...times).toFixed(2):'-'}, ao5 ${avg(5)}, ao12 ${avg(12)}`;
+  $('list').innerHTML=times.slice().reverse().map(t=>`<li>${t.toFixed(2)}</li>`).join('');
+  try{localStorage.cubeTimes=JSON.stringify(times)}catch{}
+}
+function go(){
+  state='running';start=performance.now();$('time').className='';
+  tick=setInterval(()=>$('time').textContent=((performance.now()-start)/1000).toFixed(2),30);
+}
+function stop(){
+  clearInterval(tick);state='idle';
+  const t=(performance.now()-start)/1000;
+  $('time').textContent=t.toFixed(2);times.push(+t.toFixed(2));show();next();
+}
+const tap=()=>state==='running'?stop():go();
+$('time').onclick=tap;
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();tap()}});
+$('new').onclick=()=>{if(state!=='running')next()};
+$('clear').onclick=()=>{times.pop();show()};
+function reset(){
+  if(!solvedPattern)return;
+  clearInterval(tick);pattern=solvedPattern;
+  if(player)player.alg='';
+  next();
+}
+$('solved').onclick=reset;
+
+$('con').onclick=async()=>{
+  if(!navigator.bluetooth){$('msg').textContent='This browser has no Bluetooth. Use Chrome on Android or a computer, from an https address.';return}
+  try{
+    const {connectSmartPuzzle}=await import('https://cdn.cubing.net/v0/js/cubing/bluetooth');
+    puzzle=await connectSmartPuzzle();
+    const {cube3x3x3}=await import('https://cdn.cubing.net/v0/js/cubing/puzzles');
+    solvedPattern=(await cube3x3x3.kpuzzle()).defaultPattern();
+    const {TwistyPlayer}=await import('https://cdn.cubing.net/v0/js/cubing/twisty');
+    player=new TwistyPlayer({puzzle:'3x3x3',controlPanel:'none',background:'none'});
+    $('cube').replaceChildren(player);
+    puzzle.addAlgLeafListener(e=>{
+      const move=e.latestAlgLeaf;
+      pattern=pattern.applyMove(move);
+      player.experimentalAddMove(move);
+      if(state==='ready')go();
+      if(state==='running'){
+        if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
+      }else if(state==='scrambling'&&pattern.isIdentical(target)){
+        state='ready';$('time').textContent='0.00';$('time').className='go';
+        $('msg').textContent='Ready. Your next turn starts the timer.';
+      }
+    });
+    reset();
+  }catch(err){$('msg').textContent='Could not connect: '+err.message}
+};
+next();show();
+</script>
