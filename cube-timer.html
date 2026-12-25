@@ -11,7 +11,10 @@ button{font:inherit;padding:10px 14px;border:2px solid var(--blue);border-radius
 #time{font-size:88px;font-variant-numeric:tabular-nums;padding:24px 0;user-select:none;touch-action:manipulation}
 .go{color:var(--go)}
 #cube{min-height:40px}
-twisty-player{width:100%;height:240px}
+#cube{height:280px;perspective:800px;touch-action:none;position:relative;cursor:grab}
+#c3d{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
+#c3d div{position:absolute;box-sizing:border-box;width:50px;height:50px;left:-25px;top:-25px;padding:3px;background:#111;backface-visibility:hidden}
+#c3d i{display:block;height:100%;border-radius:7px}
 ol{background:var(--card);border-radius:8px;padding:10px;list-style-position:inside}
 </style>
 <button id="con">Connect cube</button> <button id="solved">My cube is solved</button> <button id="new">New scramble</button>
@@ -19,7 +22,8 @@ ol{background:var(--card);border-radius:8px;padding:10px;list-style-position:ins
 <p id="scr"></p>
 <div id="time">0.00</div>
 <div id="stats"></div>
-<div id="cube"></div>
+<div id="cube"><div id="c3d"></div></div>
+<button id="gyro">Reset gyro</button>
 <ol id="list" reversed></ol>
 <button id="clear">Delete last solve</button>
 <script>/* smartcube-web-bluetooth
@@ -58,7 +62,54 @@ aes-js/index.js:
 <script type="module">
 const $=id=>document.getElementById(id);
 let times=[];try{times=JSON.parse(localStorage.cubeTimes||'[]')}catch{}
-let start=0,tick,state='idle',player,pattern,solvedPattern,target,puzzle;
+let start=0,tick,state='idle',pattern,solvedPattern,target,puzzle;
+
+const faces={U:[[0,1,0],'#fff'],D:[[0,-1,0],'#ffd500'],R:[[1,0,0],'#b71234'],L:[[-1,0,0],'#ff5800'],F:[[0,0,1],'#009b48'],B:[[0,0,-1],'#0046ad']};
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+let stickers=[],q=null,base=null;
+const home=()=>new DOMMatrix().rotate(-28,0,0).rotate(0,-35,0);
+let view=home();
+function place(t){
+  const [x,y,z]=t.p.map((v,i)=>(v+t.n[i]/2)*50),[a,b,c]=t.n;
+  const r=a?`rotateY(${a*90}deg)`:b?`rotateX(${b*90}deg)`:c<0?'rotateY(180deg)':'';
+  t.el.style.transform=`translate3d(${x}px,${-y}px,${z}px) ${r}`;
+}
+function newCube(){
+  $('c3d').replaceChildren();stickers=[];
+  for(const [n,color] of Object.values(faces))
+    for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++){
+      const p=[x,y,z];if(dot(p,n)!==1)continue;
+      const el=document.createElement('div');el.innerHTML=`<i style="background:${color}"></i>`;
+      const t={p,n:[...n],el};stickers.push(t);place(t);$('c3d').append(el);
+    }
+}
+function turn(m){
+  const n=faces[m[0]]?.[0];if(!n)return;
+  const d=m[1]==="'"?1:-1;
+  const spin=v=>{const k=dot(v,n),c=[n[1]*v[2]-n[2]*v[1],n[2]*v[0]-n[0]*v[2],n[0]*v[1]-n[1]*v[0]];return n.map((a,i)=>a*k+d*c[i])};
+  for(let i=0;i<(m[1]==='2'?2:1);i++)
+    for(const t of stickers)if(dot(t.p,n)===1){t.p=spin(t.p);t.n=spin(t.n);place(t)}
+}
+function draw(){
+  let g=new DOMMatrix();
+  if(q){
+    const [a,b,c,d]=base,[x,y,z,w]=q;
+    const r=[-w*a+x*d-y*c+z*b,-w*b+x*c+y*d-z*a,-w*c-x*b+y*a+z*d,w*d+x*a+y*b+z*c];
+    const len=Math.hypot(r[0],r[1],r[2]);
+    if(len>1e-6)g.rotateAxisAngleSelf(r[0],r[1],r[2],2*Math.atan2(len,r[3])*180/Math.PI);
+  }
+  $('c3d').style.transform=view.multiply(g).toString();
+}
+let drag=null;
+$('cube').onpointerdown=e=>{drag=[e.clientX,e.clientY];$('cube').setPointerCapture(e.pointerId)};
+$('cube').onpointermove=e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY];
+  view=new DOMMatrix().rotate(-dy*.6,0,0).rotate(0,dx*.6,0).multiply(view);draw();
+};
+$('cube').onpointerup=$('cube').onpointercancel=()=>drag=null;
+$('gyro').onclick=()=>{base=q;view=home();draw()};
+newCube();draw();
 
 function scramble(){
   const out=[];let last=-1;
@@ -101,7 +152,7 @@ $('clear').onclick=()=>{times.pop();show()};
 function reset(){
   if(!solvedPattern)return;
   clearInterval(tick);pattern=solvedPattern;
-  if(player)player.alg='';
+  newCube();
   next();
 }
 $('solved').onclick=reset;
@@ -113,15 +164,15 @@ $('con').onclick=async()=>{
       macAddressProvider:async(d,last)=>last?prompt('Cube MAC address (shown in the MoYu app)'):null});
     const {cube3x3x3}=await import('https://cdn.cubing.net/v0/js/cubing/puzzles');
     solvedPattern=(await cube3x3x3.kpuzzle()).defaultPattern();
-    const {TwistyPlayer}=await import('https://cdn.cubing.net/v0/js/cubing/twisty');
-    player=new TwistyPlayer({puzzle:'3x3x3',controlPanel:'none',background:'none'});
-    $('cube').replaceChildren(player);
     reset();
     puzzle.events$.subscribe(e=>{
+      if(e.type==='GYRO'){
+        const {x,y,z,w}=e.quaternion;q=[-x,z,y,w];base||=q;draw();return;
+      }
       if(e.type!=='MOVE')return;
       const move=e.move.trim();
       pattern=pattern.applyMove(move);
-      player.experimentalAddMove(move);
+      turn(move);
       if(state==='ready')go();
       if(state==='running'){
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
