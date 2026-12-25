@@ -11,6 +11,7 @@ button{font:inherit;padding:10px 14px;border:2px solid var(--blue);border-radius
 #time{font-size:88px;font-variant-numeric:tabular-nums;padding:24px 0;user-select:none;touch-action:manipulation}
 .go{color:var(--go)}
 #cube{min-height:40px}
+#scr span{display:inline-block;padding:0 4px;border-radius:5px}#scr .ok{color:#6fbf8f;opacity:.55}#scr .half{background:#ffd500;color:#111}#scr .bad{background:#c62839;color:#fff}
 #cube{height:280px;perspective:800px;touch-action:none;position:relative;cursor:grab}
 #c3d{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
 #c3d div{position:absolute;box-sizing:border-box;width:50px;height:50px;left:-25px;top:-25px;padding:3px;background:#111;backface-visibility:hidden}
@@ -23,7 +24,7 @@ ol{background:var(--card);border-radius:8px;padding:10px;list-style-position:ins
 <div id="time">0.00</div>
 <div id="stats"></div>
 <div id="cube"><div id="c3d"></div></div>
-<button id="gyro">Reset gyro</button>
+<button id="bat" hidden></button> <button id="gyro" hidden>Reset gyro</button>
 <ol id="list" reversed></ol>
 <button id="clear">Delete last solve</button>
 <script>/* smartcube-web-bluetooth
@@ -83,12 +84,47 @@ function newCube(){
       const t={p,n:[...n],el};stickers.push(t);place(t);$('c3d').append(el);
     }
 }
+let caps=[],anims=[];
 function turn(m){
   const n=faces[m[0]]?.[0];if(!n)return;
-  const d=m[1]==="'"?1:-1;
+  const d=m[1]==="'"?1:-1,times=m[1]==='2'?2:1;
   const spin=v=>{const k=dot(v,n),c=[n[1]*v[2]-n[2]*v[1],n[2]*v[0]-n[0]*v[2],n[0]*v[1]-n[1]*v[0]];return n.map((a,i)=>a*k+d*c[i])};
-  for(let i=0;i<(m[1]==='2'?2:1);i++)
-    for(const t of stickers)if(dot(t.p,n)===1){t.p=spin(t.p);t.n=spin(t.n);place(t)}
+  anims.forEach(x=>x.cancel());caps.forEach(x=>x.remove());anims=[];caps=[];
+  const layer=stickers.filter(t=>dot(t.p,n)===1);
+  for(let i=0;i<times;i++)for(const t of layer){t.p=spin(t.p);t.n=spin(t.n);place(t)}
+  const [x,y,z]=n,from=`rotate3d(${-x},${y},${-z},${-d*90*times}deg)`,to=`rotate3d(${-x},${y},${-z},0deg)`;
+  const move=el=>{const t=el.style.transform;const an=el.animate([{transform:from+' '+t},{transform:to+' '+t}],{duration:110});anims.push(an);return an};
+  for(const side of [1,-1]){
+    const el=document.createElement('div'),f=n.map(v=>v*side);
+    el.style.cssText='width:150px;height:150px;left:-75px;top:-75px';
+    const r=f[0]?`rotateY(${f[0]*90}deg)`:f[1]?`rotateX(${f[1]*90}deg)`:f[2]<0?'rotateY(180deg)':'';
+    el.style.transform=`translate3d(${x*25}px,${-y*25}px,${z*25}px) ${r}`;
+    $('c3d').append(el);caps.push(el);
+    if(side<0)move(el);
+  }
+  const mine=[...caps];
+  layer.map(t=>move(t.el))[0].onfinish=()=>mine.forEach(e=>e.remove());
+}
+let seq=[],done=0,part=0,wrong=[];
+const amt=m=>m[1]==='2'?2:m[1]==="'"?3:1;
+const name=(f,a)=>f+['','','2',"'"][a];
+function paint(){
+  let h=seq.map((m,i)=>`<span class="${i<done?'ok':i===done?(wrong.length?'bad':part?'half':''):''}">${m}</span>`).join(' ');
+  if(wrong.length)h+='<br>Undo: '+wrong.slice().reverse().map(w=>`<span class="bad">${name(w[0],4-w[1])}</span>`).join(' ');
+  $('scr').innerHTML=h;
+}
+function track(m){
+  const f=m[0],a=amt(m),top=wrong[wrong.length-1],cur=seq[done];
+  if(top){
+    if(top[0]===f){top[1]=(top[1]+a)%4;if(!top[1])wrong.pop()}else wrong.push([f,a]);
+  }else if(cur&&cur[0]===f){
+    part=(part+a)%4;if(part===amt(cur)){done++;part=0}
+  }else wrong.push([f,a]);
+  paint();
+  if(done===seq.length&&!wrong.length){
+    state='ready';$('time').textContent='0.00';$('time').className='go';
+    $('msg').textContent='Ready. Your next turn starts the timer.';
+  }
 }
 function draw(){
   let g=new DOMMatrix();
@@ -108,6 +144,7 @@ $('cube').onpointermove=e=>{
   view=new DOMMatrix().rotate(-dy*.6,0,0).rotate(0,dx*.6,0).multiply(view);draw();
 };
 $('cube').onpointerup=$('cube').onpointercancel=()=>drag=null;
+$('bat').onclick=()=>$('gyro').hidden=!$('gyro').hidden;
 $('gyro').onclick=()=>{base=q;view=home();draw()};
 newCube();draw();
 
@@ -121,8 +158,8 @@ function scramble(){
   return out.join(' ');
 }
 function next(){
-  const s=scramble();$('scr').textContent=s;
-  if(solvedPattern){target=solvedPattern.applyAlg(s);state='scrambling';
+  const s=scramble();seq=s.split(' ');done=part=0;wrong=[];paint();
+  if(solvedPattern){state='scrambling';
     $('msg').textContent='Start from solved and do the scramble.';}
 }
 const avg=n=>{
@@ -167,8 +204,9 @@ $('con').onclick=async()=>{
     reset();
     puzzle.events$.subscribe(e=>{
       if(e.type==='GYRO'){
-        const {x,y,z,w}=e.quaternion;q=[-x,z,y,w];base||=q;draw();return;
+        const {x,y,z,w}=e.quaternion;q=[-y,-z,x,w];base||=q;draw();return;
       }
+      if(e.type==='BATTERY'){$('bat').textContent='Battery '+e.batteryLevel+'%';$('bat').hidden=false;return}
       if(e.type!=='MOVE')return;
       const move=e.move.trim();
       pattern=pattern.applyMove(move);
@@ -176,12 +214,12 @@ $('con').onclick=async()=>{
       if(state==='ready')go();
       if(state==='running'){
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
-      }else if(state==='scrambling'&&pattern.isIdentical(target)){
-        state='ready';$('time').textContent='0.00';$('time').className='go';
-        $('msg').textContent='Ready. Your next turn starts the timer.';
+      }else if(state==='ready'||state==='scrambling'){
+        track(move);
       }
     });
     $('msg').textContent='Connected. Do the scramble.';
+    puzzle.sendCommand({type:'REQUEST_BATTERY'}).catch(()=>{});
   }catch(err){$('msg').textContent='Could not connect: '+err.message}
 };
 next();show();
