@@ -6,12 +6,12 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:#131313;color:#eee;font:16px system-ui,sans-serif;text-align:center;user-select:none}
 body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480px;margin:auto;height:100dvh}
-#bar{position:relative;display:flex;justify-content:space-between;align-items:center;background:#0b0b0b;border-radius:40px;padding:8px 8px 8px 20px;font-weight:700;font-size:20px}
-#btn{font:inherit;font-size:18px;color:#eee;background:#050505;border:0;border-radius:30px;padding:8px 16px;display:flex;align-items:center;gap:6px}
-#menu{position:absolute;right:0;top:105%;z-index:9;background:#0b0b0b;border-radius:12px;min-width:180px;overflow:hidden}
+#bar{position:relative;display:flex;justify-content:space-between;align-items:center;background:#0f0f0f;border-radius:40px;padding:8px 8px 8px 20px;font-weight:700;font-size:16px}
+#btn{font:inherit;font-size:18px;color:#eee;background:#0f0f0f;box-shadow:0 0 0 1px #222;border:0;border-radius:30px;padding:8px 16px;display:flex;align-items:center;gap:6px}
+#menu{position:absolute;right:0;top:105%;z-index:9;background:#0f0f0f;border-radius:12px;min-width:180px;overflow:hidden}
 #menu[hidden]{display:none}
 #menu button{display:block;width:100%;background:none;border:0;border-bottom:1px solid #1c1c1c;color:#eee;font:inherit;padding:11px;text-align:left}
-#box{background:#0b0b0b;border-radius:8px;min-height:18%;display:flex;flex-direction:column;justify-content:center;padding:8px;touch-action:manipulation}
+#box{background:#0f0f0f;border-radius:8px;min-height:18%;display:flex;flex-direction:column;justify-content:center;padding:8px;touch-action:manipulation}
 #scr{font-size:20px;font-weight:700;line-height:1.6}
 #scr span{display:inline-block;padding:0 3px;border-radius:5px}#scr .ok{color:#7fcf9f;opacity:.5}#scr .half{background:#ffd500;color:#111}#scr .bad{background:#c62839}
 #msg{font-size:13px;color:#ccc}
@@ -23,15 +23,15 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 #time{font-size:32px;font-weight:700;min-height:40px;font-variant-numeric:tabular-nums}
 .go{color:#3ddc97}
 #stats{font-size:12px;color:#888;white-space:pre}
-#panel{background:#0b0b0b;border-radius:8px;padding:8px 10px;text-align:left;font-weight:700}
+#panel{background:#0f0f0f;border-radius:8px;padding:8px 10px;text-align:left;font-weight:700}
 .head{display:grid;grid-template-columns:1fr 1fr;color:#999}.head span,#list li{display:grid;grid-template-columns:1fr 1.4fr}.head b{font-weight:700}
-#list{list-style:none;display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,21px);grid-template-columns:1fr 1fr;font-variant-numeric:tabular-nums}
+#list{color:#bbb;list-style:none;display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,21px);grid-template-columns:1fr 1fr;font-variant-numeric:tabular-nums}
 .timing #bar,.timing #box,.timing #stats,.timing #panel{display:none}
 .timing #time{order:-1;font-size:56px;margin-top:22%}
 .timing #zoom{transform:scale3d(1.09,1.09,1.09)}
 </style>
 <div id="bar"><span id="name"></span><button id="btn"></button>
-<div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
+<div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="cal">Calibrate gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
 <div id="box"><p id="scr"></p><p id="msg"></p></div>
 <div id="cube"><div id="zoom"><div id="c3d"></div></div></div>
 <div id="time"></div>
@@ -135,11 +135,38 @@ function track(m){
     $('msg').textContent='Ready. Your next turn starts the timer.';
   }
 }
+let axes=[[1,0,0],[0,0,1],[0,-1,0]],cal=0,tipA;
+try{axes=JSON.parse(localStorage.gyroAxes)||axes}catch{}
+// rotation since reset, in the cube's own axes: conj(base) * q
+function rel(){
+  const [a,b,c,d]=base,[x,y,z,w]=q;
+  const r=[d*x-a*w-(b*z-c*y),d*y-b*w-(c*x-a*z),d*z-c*w-(a*y-b*x),d*w+a*x+b*y+c*z];
+  return r[3]<0?r.map(v=>-v):r;
+}
+const steps=['Hold white top, green front. Tap here.','Tip it so GREEN is on top. Tap here.','Back to white top, green front. Tap here.','Tip it so RED is on top. Tap here.'];
+function snap(v){const i=[0,1,2].reduce((m,k)=>Math.abs(v[k])>Math.abs(v[m])?k:m,0);return [0,1,2].map(k=>k===i?Math.sign(v[i]):0)}
+function calibrate(){
+  if(!q){$('msg').textContent='No gyro data yet. Move the cube.';cal=0;return}
+  if(cal===1||cal===3)base=q;
+  else if(cal===2||cal===4){
+    const v=rel();
+    if(Math.hypot(v[0],v[1],v[2])<.4){$('msg').textContent=steps[cal-1]+' (tip it further)';return}
+    if(cal===2)tipA=snap(v);
+    else{
+      const X=tipA.map(n=>-n),Z=snap(v);
+      if(dot(X,Z)){cal=0;$('msg').textContent='Calibration failed, try again.';return}
+      const Y=[Z[1]*X[2]-Z[2]*X[1],Z[2]*X[0]-Z[0]*X[2],Z[0]*X[1]-Z[1]*X[0]];
+      axes=[X,Y,Z];try{localStorage.gyroAxes=JSON.stringify(axes)}catch{}
+      cal=0;view=home();draw();$('msg').textContent='Gyro calibrated. Go back to white top, then Reset gyro.';return;
+    }
+  }
+  cal++;$('msg').textContent=steps[cal-1];
+}
 function draw(){
   let g=new DOMMatrix();
   if(q){
-    const [a,b,c,d]=base,[x,y,z,w]=q;
-    const r=[-w*a+x*d-y*c+z*b,-w*b+x*c+y*d-z*a,-w*c-x*b+y*a+z*d,w*d+x*a+y*b+z*c];
+    const v=rel(),m=axes.map(e=>dot(e,v));
+    const r=[-m[0],m[1],-m[2],v[3]];
     const len=Math.hypot(r[0],r[1],r[2]);
     if(len>1e-6)g.rotateAxisAngleSelf(r[0],r[1],r[2],2*Math.atan2(len,r[3])*180/Math.PI);
   }
@@ -193,7 +220,7 @@ function status(){
 }
 let level='--';
 function lost(){
-  quit();puzzle=null;level='--';$('menu').hidden=true;$('msg').textContent='';state='idle';status();paint();
+  quit();puzzle=null;cal=0;level='--';$('menu').hidden=true;$('msg').textContent='';state='idle';status();paint();
 }
 function resetCube(){
   quit();pattern=solvedPattern;newCube();done=part=0;wrong=[];
@@ -208,7 +235,7 @@ async function connect(){
     solvedPattern=(await cube3x3x3.kpuzzle()).defaultPattern();
     puzzle=conn;resetCube();q=base=null;status();$('msg').textContent='';
     conn.events$.subscribe(e=>{
-      if(e.type==='GYRO'){const {x,y,z,w}=e.quaternion;q=[-y,-z,x,w];base||=q;draw();return}
+      if(e.type==='GYRO'){const {x,y,z,w}=e.quaternion;q=[x,y,z,w];base||=q;draw();return}
       if(e.type==='BATTERY'){level=e.batteryLevel;status();return}
       if(e.type==='DISCONNECT'){lost();return}
       if(e.type!=='MOVE')return;
@@ -230,9 +257,13 @@ $('menu').onclick=async e=>{
   $('menu').hidden=true;
   if(a==='cube')resetCube();
   else if(a==='gyro'){base=q;view=home();draw()}
+  else if(a==='cal'){cal=0;calibrate()}
   else if(a==='off'){const c=puzzle;lost();await c.disconnect()}
   else $('msg').textContent=e.target.textContent+': coming later';
 };
+$('msg').onclick=e=>{if(cal){e.stopPropagation();calibrate()}};
+let hide;
+new MutationObserver(()=>{clearTimeout(hide);if(!cal&&$('msg').textContent)hide=setTimeout(()=>$('msg').textContent='',3000)}).observe($('msg'),{childList:true});
 let taps=[];
 $('box').onclick=()=>{
   const now=Date.now();taps=taps.filter(t=>now-t<700).concat(now);
