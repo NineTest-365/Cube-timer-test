@@ -29,12 +29,18 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 .timing #bar,.timing #box,.timing #stats,.timing #panel{display:none}
 .timing #time{order:-1;font-size:56px;margin-top:22%}
 .timing #zoom{transform:scale3d(1.09,1.09,1.09)}
+#page{position:fixed;inset:0;z-index:20;background:#131313;overflow-y:auto;padding:12px;user-select:none}#page[hidden]{display:none}
+#page button,#page select,#page input{font:inherit;color:#eee;background:#0f0f0f;border:1px solid #222;border-radius:10px;padding:10px}
+#page header,#page nav{display:flex;gap:8px;align-items:center;margin-bottom:8px}#page select{margin-left:auto}#page nav button{flex:1}#page nav .on{background:#2a2a2a}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#page .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px 18px;font-weight:700}
+.tile em{position:absolute;right:6px;bottom:2px;color:#3ddc97;font-style:normal}#info{position:sticky;top:0;z-index:2;background:#131313;padding:6px;font-size:13px;color:#bbb}
+#page .wide{display:block;width:100%;margin:8px 0}#page label{display:block;text-align:left;color:#999;margin:8px 0}#page input{display:block;width:100%}
 </style>
 <div id="bar"><span id="name"></span><button id="btn"></button>
-<div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="cal">Calibrate gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
+<div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
 <div id="box"><p id="scr"></p><p id="msg"></p></div>
 <div id="cube"><div id="zoom"><div id="c3d"></div></div></div>
-<div id="time"></div>
+<div id="time"></div><div id="page" hidden></div>
 <div id="stats"></div>
 <div id="panel"><div class="row head"><span><b>TPS</b><b>TIME</b></span><span><b>TPS</b><b>TIME</b></span></div><ol id="list"></ol></div>
 <script>/* smartcube-web-bluetooth
@@ -90,7 +96,7 @@ function newCube(){
     for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++){
       const p=[x,y,z];if(dot(p,n)!==1)continue;
       const el=document.createElement('div');el.innerHTML=`<i style="background:${color}"></i>`;
-      const t={p,n:[...n],el};stickers.push(t);place(t);$('c3d').append(el);
+      const t={p,n:[...n],h:[...n],el};stickers.push(t);place(t);$('c3d').append(el);
     }
 }
 let caps=[],anims=[];
@@ -204,7 +210,7 @@ function show(){
   try{localStorage.cubeTimes=JSON.stringify(times)}catch{}
 }
 function go(){
-  state='running';moves=0;start=performance.now();
+  state='running';moves=0;stage=null;did={};start=performance.now();
   $('time').className='';document.body.classList.add('timing');
   tick=setInterval(()=>$('time').textContent=fmt((performance.now()-start)/1000),30);
 }
@@ -215,7 +221,7 @@ function stop(){
   $('time').textContent=fmt(t);
 }
 function status(){
-  $('name').textContent=puzzle?puzzle.deviceName:'Cube name';
+  $('name').textContent=puzzle?db.cubes[puzzle.deviceName]||puzzle.deviceName:'Cube name';
   $('btn').innerHTML=puzzle?`${level}% ⌄`:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg> Connect';
 }
 let level='--';
@@ -233,7 +239,7 @@ async function connect(){
       macAddressProvider:async(d,last)=>last?prompt('Cube MAC address'):null});
     const {cube3x3x3}=await import('https://cdn.cubing.net/v0/js/cubing/puzzles');
     solvedPattern=(await cube3x3x3.kpuzzle()).defaultPattern();
-    puzzle=conn;resetCube();q=base=null;status();$('msg').textContent='';
+    puzzle=conn;db.cubes[conn.deviceName]||='';save();resetCube();q=base=null;status();$('msg').textContent='';
     conn.events$.subscribe(e=>{
       if(e.type==='GYRO'){const {x,y,z,w}=e.quaternion;q=[x,y,z,w];base||=q;draw();return}
       if(e.type==='BATTERY'){level=e.batteryLevel;status();return}
@@ -244,7 +250,7 @@ async function connect(){
       if(state==='ready')go();
       else if(state==='scrambling')$('time').textContent='';
       if(state==='running'){
-        moves++;
+        moves++;analyze(moves);
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
       }else if(state==='scrambling')track(m);
     });
@@ -257,9 +263,9 @@ $('menu').onclick=async e=>{
   $('menu').hidden=true;
   if(a==='cube')resetCube();
   else if(a==='gyro'){base=q;view=home();draw()}
-  else if(a==='cal'){cal=0;calibrate()}
+  else if(a==='algo')openPage(algoPage);
+  else if(a==='set')openPage(setPage);
   else if(a==='off'){const c=puzzle;lost();await c.disconnect()}
-  else $('msg').textContent=e.target.textContent+': coming later';
 };
 $('msg').onclick=e=>{if(cal){e.stopPropagation();calibrate()}};
 let hide;
@@ -275,5 +281,81 @@ $('cube').addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
 $('cube').addEventListener('pointerup',e=>{
   if(!puzzle&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<6)state==='running'?stop():go();
 });
+const DATA={"pos":[[[-1,1,1],[0,1,0]],[[0,1,1],[0,1,0]],[[-1,1,-1],[0,1,0]],[[-1,1,0],[0,1,0]],[[1,1,-1],[0,1,0]],[[0,1,-1],[0,1,0]],[[1,1,1],[0,1,0]],[[1,1,0],[0,1,0]],[[-1,1,1],[0,0,1]],[[0,1,1],[0,0,1]],[[1,1,1],[0,0,1]],[[-1,1,-1],[-1,0,0]],[[-1,1,0],[-1,0,0]],[[-1,1,1],[-1,0,0]],[[1,1,-1],[0,0,-1]],[[0,1,-1],[0,0,-1]],[[-1,1,-1],[0,0,-1]],[[1,1,1],[1,0,0]],[[1,1,0],[1,0,0]],[[1,1,-1],[1,0,0]]],"pll":[["Aa","x R' U R' D2 R U' R' D2 R2 x'","002211323130"],["Ab","x R2 D2 R U R' D2 R U' R x'","003311120232"],["E","x' R U' R' D R U R' D' R U R' D R U' R' D' x","103012321230"],["F","R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R","023111302230"],["Ga","R2 U R' U R' U' R U' R2 U' D R' U R D'","033121302210"],["Gb","R' U' R U D' R2 U R' U R U' R U' R2 D","023131312200"],["Gc","R2 U' R U' R U R' U R2 U D' R U' R' D","023101332210"],["Gd","R U R' U' D R2 U' R U' R' U R' U R2 D'","013131302220"],["H","M2 U M2 U2 M2 U M2","020131202313"],["Ja","R' U L' U2 R U' R' U2 R L","111332220003"],["Jb","R U R' F' R U R' U' R' F R2 U' R'","100222033311"],["Na","R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'","200133022311"],["Nb","R' U R U' R' F' U' F R U R' F R' F' R U' R","002331220113"],["Ra","R U' R' U' R U R D R' U' R D' R' U2 R'","110232023301"],["Rb","R' U2 R U2 R' F R U R' U' R' F' R2","101322230013"],["T","R U R' U' R' F R2 U' R' U' R U R' F'","003131322210"],["Ua","R U' R U R U R U' R' U' R2","030101222313"],["Ub","R2 U R U R' U' R' U' R' U R'","010131222303"],["V","R' U R' U' R D' R' D R' U D' R2 U' R2 D R2","002311230123"],["Y","F R U' R' U' R U R' F' R U R' U' R' F R F'","002321210133"],["Z","M' U M2 U M2 U M' U2 M2","121212303030"]],"oll":[["1","R U2 R2 F R F' U2 R' F R F'","00000000010111010111"],["2","F R U R' U' F' f R U R' U' f'","00000000011111110010"],["3","f R U R' U' f' U' F R U R' U' F'","00000010010011011011"],["4","f R U R' U' f' U F R U R' U' F'","00001000110110010110"],["5","r' U2 R U R' U r","01000011000011011001"],["6","r U2 R' U' R U' r'","00001101110110000100"],["7","r U R' U R U2 r'","10010100011000001011"],["8","r' U' R U' R' U2 r","01110000100000110110"],["9","R U R' U' R' F R2 U R' U' F'","00010110110100100010"],["10","R U R' U R' F R F' R U2 R'","01011000001001011010"],["11","r U R' U R' F R F' R U2 r'","00011100011001001010"],["12","F R U R' U' F' U F R U R' U' F'","01001001100110010100"],["13","F U R U' R2 F' R U R U' R'","10010001011000011001"],["14","R' F R U R' F' R F U' F'","00010011110100110000"],["15","r' U' r R' U' R U r' U r","00010011010001011001"],["16","r U r' R U R' U' r U' r'","00011001110100010100"],["17","R U R' U R' F R F' U2 R' F R F'","00100010010011110010"],["18","r U R' U R U2 r2 U' R U' R' U2 r","00101000111010010010"],["19","M U R U R' U' M' R' F R F'","00101000010011010110"],["20","r U R' U' M2 U R U' R' U' M'","10101010010010010010"],["21","R U2 R' U' R U R' U' R U' R'","01010101101000101000"],["22","R U2 R2 U' R2 U' R2 U2 R","01010101001101100000"],["23","R2 D R' U2 R D' R' U2 R'","01111101101000000000"],["24","r U R' U' r' F R F'","01011111100000001000"],["25","F' r U R' U' r' F R","11011101001100000000"],["26","R U2 R' U' R U' R'","01011101100100000100"],["27","R U R' U R U2 R'","11010101001000001001"],["28","r U R' U' M U R U' R'","10111110010000000010"],["29","R U R' U' R U' R' F' U' F R U R'","00011110110000001010"],["30","F R' F R2 U' R' U' R U R' F2","10010110010100000011"],["31","R' U' F U R U' R' F' R","00001111110010001000"],["32","R U B' U' R' U R B R'","01001011100010011000"],["33","R U R' U' R' F R F'","00011011110000011000"],["34","R U R2 U' R' F R U R U' F'","10010011010100010001"],["35","R U2 R2 F R F' R U2 R'","01100011100010010001"],["36","L' U' L U' L' U L U L F' L' F","00100111010011100000"],["37","F R' F' R U R U' R'","00110110110000000011"],["38","R U R' U R U' R' U' R' F R F'","10011100010000001110"],["39","L F' L' U' L U F U' L'","10011001010000011100"],["40","R' F R U R' U' F' U R","00110011010001110000"],["41","R U R' U R U2 R' F R U R' U' F'","10010110010000101010"],["42","R' U' R U' R' U2 R F R U R' U' F'","01111000101000010010"],["43","F' U' L' U L F","00001111010111000000"],["44","F U R U' R' F'","10110100010000000111"],["45","F R U R' U' F'","00011011010101010000"],["46","R' U' R' F R F' U R","11100100000010000111"],["47","F' L' U' L U L' U' L U F","00000101110010001101"],["48","F R U R' U' R U R' U' F'","00010100011101100010"],["49","r U' r2 U r2 U r2 U' r","00000101011111100000"],["50","r' U r2 U' r2 U' r2 U r'","01000001001111110000"],["51","F U R U' R' U R U' R' F'","00010001110000011101"],["52","R U R' U R U' B U' B' R'","01000100100010001111"],["53","r' U' R U' R' U R U' R' U2 r","01000001000111010101"],["54","r U R' U R U' R' U R U2 r'","00000101010111000101"],["55","R' F R U R U' R2 F' R2 U' R' U R U R'","00010001111000111000"],["56","r' U' r U' R' U R U' R' U R r' U r","00010001010101010101"],["57","R U R' U' M' U R U' r'","10111011010000010000"]]};
+let db={algo:{},cubes:{}};try{db=Object.assign(db,JSON.parse(localStorage.cubeData||'{}'))}catch{}
+const save=()=>{try{localStorage.cubeData=JSON.stringify(db)}catch{}};
+const flip=v=>[v[0],0-v[1],0-v[2]],same=(a,b)=>a.every((v,i)=>v===b[i]);
+const norm=(k,set)=>{
+  const all=[];
+  for(let j=0;j<4;j++){
+    if(set==='oll')all.push(k.slice(0,8).slice(2*j)+k.slice(0,2*j)+k.slice(8).slice(3*j)+k.slice(8,8+3*j));
+    else{const r=k.slice(3*j)+k.slice(0,3*j);for(let h=0;h<4;h++)all.push([...r].map(c=>(+c+h)%4).join(''))}
+  }
+  return all.sort()[0];
+};
+const lookup={};for(const s of ['pll','oll'])for(const [n,a,k] of DATA[s])lookup[s+norm(k,s)]={s,n,a};
+const letter=t=>Object.keys(faces).find(f=>same(faces[f][0],flip(t.h)));
+function read(){return DATA.pos.map(([p,n])=>letter(stickers.find(t=>same(t.p,flip(p))&&same(t.n,flip(n)))))}
+let stage=null,did={};
+function analyze(moves){
+  const home=t=>same(t.n,t.h);
+  if(!stickers.every(t=>t.p[1]<0||home(t)))return;
+  const top=read(),oriented=top.slice(0,8).every(c=>c==='U');
+  const finish=()=>{
+    const r=db.algo[stage.id],limit=stage.a.split(' ').reduce((n,m)=>n+(m.includes('2')?2:1),0)+4;
+    if(moves-stage.m0<=limit){r.ok++;const t=(performance.now()-stage.t0)/1000;r.best=r.best?Math.min(r.best,t):t}
+    stage=null;save();
+  };
+  const begin=(set,key)=>{
+    did[set]=1;const c=lookup[set+norm(key,set)];if(!c)return;
+    const id=set+c.n;(db.algo[id]||={seen:0,ok:0,best:0}).seen++;
+    stage={id,s:set,a:c.a,m0:moves,t0:performance.now()};save();
+  };
+  if(stage?.s==='oll'&&oriented)finish();
+  if(!oriented){if(!did.oll)begin('oll',top.map(c=>c==='U'?1:0).join(''))}
+  else if(stickers.every(home)){if(stage?.s==='pll')finish()}
+  else if(!did.pll)begin('pll',top.slice(8).map(c=>'FLBR'.indexOf(c)).join(''));
+}
+const COL={U:'#ffd500',F:'#0046ad',R:'#b71234',B:'#009b48',L:'#ff5800'};
+function pic(k,set){
+  const c=set==='oll'?[...k].map(b=>b==='1'?COL.U:'#555'):[...Array(8).fill(COL.U),...[...k].map(i=>COL['FLBR'[i]])];
+  const rect=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${f}"/>`;
+  return '<svg width="63" height="63" viewBox="0 0 84 84">'+rect(32,32,19,19,COL.U)+DATA.pos.map(([p,n],i)=>{
+    const x=12+(p[0]+1)*20,z=12+(p[2]+1)*20;
+    return n[1]?rect(x,z,19,19,c[i]):n[0]?rect(n[0]<0?2:74,z,8,19,c[i]):rect(x,n[2]<0?2:74,19,8,c[i]);
+  }).join('')+'</svg>';
+}
+let tab='pll',filter='All';
+function algoPage(){
+  const tiles=DATA[tab].map(([n,a,k],i)=>{
+    const learned=(db.algo[tab+n]?.ok||0)>=3;
+    if(filter==='Learned'&&!learned||filter==='Not learned'&&learned)return '';
+    return `<button class="tile" data-i="${i}"><b>${n}</b>${pic(k,tab)}${learned?'<em>✓</em>':''}</button>`;
+  }).join('');
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2><select id="filter">${['All','Learned','Not learned'].map(o=>`<option${o===filter?' selected':''}>${o}</option>`).join('')}</select></header>
+<nav><button data-go="pll" class="${tab==='pll'?'on':''}">PLL</button><button data-go="oll" class="${tab==='oll'?'on':''}">OLL</button></nav><p id="info">Tap a case for its algorithm and stats.</p><div class="grid">${tiles||'<p>None yet.</p>'}</div>`;
+}
+function setPage(){
+  const list=Object.keys(db.cubes).map(id=>`<label>${id.replace(/[<>&"]/g,'')}<input data-id="${id.replace(/[<>&"]/g,'')}" placeholder="Custom name"></label>`).join('');
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Settings</h2></header><button class="wide" data-go="cal">Calibrate gyro</button><h3>My cubes</h3>${list||'<p>Connect a cube once to list it.</p>'}<button class="wide" data-go="wipe">Reset stats</button>`;
+  $('page').querySelectorAll('input').forEach(i=>{i.value=db.cubes[i.dataset.id];i.oninput=()=>{db.cubes[i.dataset.id]=i.value;save();status()}});
+}
+function openPage(f){quit();state=puzzle?'scrambling':'idle';$('page').hidden=false;f()}
+$('page').onchange=e=>{if(e.target.id==='filter'){filter=e.target.value;algoPage()}};
+let armed=0;
+$('page').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const g=b.dataset.go;
+  if(g==='close')$('page').hidden=true;
+  else if(g==='pll'||g==='oll'){tab=g;algoPage()}
+  else if(g==='cal'){$('page').hidden=true;cal=0;calibrate()}
+  else if(g==='wipe'){
+    if(Date.now()-armed>3000){armed=Date.now();b.textContent='Tap again to erase times and learned';return}
+    times=[];db.algo={};save();show();b.textContent='Stats erased';armed=0;
+  }else if(b.dataset.i){
+    const [n,a]=DATA[tab][b.dataset.i],r=db.algo[tab+n]||{seen:0,ok:0,best:0};
+    $('info').textContent=`${n}: ${a} | seen ${r.seen}, correct ${r.ok}, best ${r.best?fmt(r.best):'-'}`;
+  }
+};
 status();next();show();
 </script>
