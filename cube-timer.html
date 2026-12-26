@@ -35,12 +35,18 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#page .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px 18px;font-weight:700}
 .tile em{position:absolute;right:6px;bottom:2px;color:#3ddc97;font-style:normal}#info{position:sticky;top:0;z-index:2;background:#131313;padding:6px;font-size:13px;color:#bbb}
 #page .wide{display:block;width:100%;margin:8px 0}#page label{display:block;text-align:left;color:#999;margin:8px 0}#page input{display:block;width:100%}
+.r{display:flex;gap:6px}#more{font:inherit;color:#eee;background:none;border:0;padding:0 10px}#more[hidden]{display:none}
+#menu{min-width:160px;border:1px solid #222;font-size:14px;font-weight:500}#menu button{display:flex;gap:10px;align-items:center;border:0;padding:9px 12px;color:#aaa}#menu button[hidden]{display:none}#menu button *{pointer-events:none}#menu [data-a=off]{color:#e5484d;border-top:1px solid #222}
+#ctl{display:none;gap:8px;justify-content:center}.drill #ctl{display:flex}.drill #bar,.drill #stats,.drill #panel{display:none}
+#ctl button,.free{font:inherit;color:#eee;background:#0f0f0f;border:1px solid #333;border-radius:10px;padding:12px 18px}
+.hero{display:flex;justify-content:center;align-items:center;gap:24px}#page .plus{font-size:26px;width:48px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.st{background:#0f0f0f;border-radius:10px;padding:8px;text-align:left;color:#999;font-size:13px}.st b{display:block;color:#eee;font-size:17px}
+#page .alg{text-align:left}#page .alg.on{border-color:#555}.alg small.pct{color:#999}.star{float:left;margin:8px 12px 8px 0;color:#3b9dff;font-style:normal;font-size:20px}.alg small{color:#3ddc97}#page .row{display:flex;gap:12px;align-items:center;text-align:left}.row span{flex:1}.row small{display:block;color:#999}.row *{pointer-events:none}.card{background:#0f0f0f;border-radius:10px;padding:10px;margin-bottom:8px;text-align:left}
 </style>
-<div id="bar"><span id="name"></span><button id="btn"></button>
+<div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
 <div id="box"><p id="scr"></p><p id="msg"></p></div>
 <div id="cube"><div id="zoom"><div id="c3d"></div></div></div>
-<div id="time"></div><div id="page" hidden></div>
+<div id="ctl"><button id="pause">Pause</button><button id="quit">Quit</button></div><div id="time"></div><div id="page" hidden></div>
 <div id="stats"></div>
 <div id="panel"><div class="row head"><span><b>TPS</b><b>TIME</b></span><span><b>TPS</b><b>TIME</b></span></div><ol id="list"></ol></div>
 <script>/* smartcube-web-bluetooth
@@ -210,14 +216,14 @@ function show(){
   try{localStorage.cubeTimes=JSON.stringify(times)}catch{}
 }
 function go(){
-  state='running';moves=0;stage=null;did={};start=performance.now();
+  state='running';moves=0;log=[];stage=null;did={};start=performance.now();
   $('time').className='';document.body.classList.add('timing');
   tick=setInterval(()=>$('time').textContent=fmt((performance.now()-start)/1000),30);
 }
 function quit(){clearInterval(tick);document.body.classList.remove('timing')}
 function stop(){
   quit();const t=(performance.now()-start)/1000;
-  times.push({t,tps:moves?moves/t:0});show();next();
+  times.push({t,tps:moves?moves/t:0});show();if(puzzle){const v=db.info[puzzle.deviceName]||={};v.solves=(v.solves||0)+1;save()}next();
   $('time').textContent=fmt(t);
 }
 function status(){
@@ -239,7 +245,7 @@ async function connect(){
       macAddressProvider:async(d,last)=>last?prompt('Cube MAC address'):null});
     const {cube3x3x3}=await import('https://cdn.cubing.net/v0/js/cubing/puzzles');
     solvedPattern=(await cube3x3x3.kpuzzle()).defaultPattern();
-    puzzle=conn;db.cubes[conn.deviceName]||='';save();resetCube();q=base=null;status();$('msg').textContent='';
+    puzzle=conn;(db.info[conn.deviceName]||={}).mac=conn.deviceMAC||'';db.cubes[conn.deviceName]||='';save();resetCube();q=base=null;status();$('msg').textContent='';
     conn.events$.subscribe(e=>{
       if(e.type==='GYRO'){const {x,y,z,w}=e.quaternion;q=[x,y,z,w];base||=q;draw();return}
       if(e.type==='BATTERY'){level=e.batteryLevel;status();return}
@@ -250,9 +256,9 @@ async function connect(){
       if(state==='ready')go();
       else if(state==='scrambling')$('time').textContent='';
       if(state==='running'){
-        moves++;analyze(moves);
+        moves++;log.push(m);analyze(moves);
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
-      }else if(state==='scrambling')track(m);
+      }else if(state==='scrambling'||state==='drill')track(m);
     });
     conn.sendCommand({type:'REQUEST_BATTERY'}).catch(()=>{});
   }catch(err){$('msg').textContent='Could not connect: '+err.message}
@@ -281,7 +287,7 @@ $('cube').addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
 $('cube').addEventListener('pointerup',e=>{
   if(!puzzle&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<6)state==='running'?stop():go();
 });
-const DATA={"pos":[[[-1,1,1],[0,1,0]],[[0,1,1],[0,1,0]],[[-1,1,-1],[0,1,0]],[[-1,1,0],[0,1,0]],[[1,1,-1],[0,1,0]],[[0,1,-1],[0,1,0]],[[1,1,1],[0,1,0]],[[1,1,0],[0,1,0]],[[-1,1,1],[0,0,1]],[[0,1,1],[0,0,1]],[[1,1,1],[0,0,1]],[[-1,1,-1],[-1,0,0]],[[-1,1,0],[-1,0,0]],[[-1,1,1],[-1,0,0]],[[1,1,-1],[0,0,-1]],[[0,1,-1],[0,0,-1]],[[-1,1,-1],[0,0,-1]],[[1,1,1],[1,0,0]],[[1,1,0],[1,0,0]],[[1,1,-1],[1,0,0]]],"pll":[["Aa","x R' U R' D2 R U' R' D2 R2 x'","002211323130"],["Ab","x R2 D2 R U R' D2 R U' R x'","003311120232"],["E","x' R U' R' D R U R' D' R U R' D R U' R' D' x","103012321230"],["F","R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R","023111302230"],["Ga","R2 U R' U R' U' R U' R2 U' D R' U R D'","033121302210"],["Gb","R' U' R U D' R2 U R' U R U' R U' R2 D","023131312200"],["Gc","R2 U' R U' R U R' U R2 U D' R U' R' D","023101332210"],["Gd","R U R' U' D R2 U' R U' R' U R' U R2 D'","013131302220"],["H","M2 U M2 U2 M2 U M2","020131202313"],["Ja","R' U L' U2 R U' R' U2 R L","111332220003"],["Jb","R U R' F' R U R' U' R' F R2 U' R'","100222033311"],["Na","R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'","200133022311"],["Nb","R' U R U' R' F' U' F R U R' F R' F' R U' R","002331220113"],["Ra","R U' R' U' R U R D R' U' R D' R' U2 R'","110232023301"],["Rb","R' U2 R U2 R' F R U R' U' R' F' R2","101322230013"],["T","R U R' U' R' F R2 U' R' U' R U R' F'","003131322210"],["Ua","R U' R U R U R U' R' U' R2","030101222313"],["Ub","R2 U R U R' U' R' U' R' U R'","010131222303"],["V","R' U R' U' R D' R' D R' U D' R2 U' R2 D R2","002311230123"],["Y","F R U' R' U' R U R' F' R U R' U' R' F R F'","002321210133"],["Z","M' U M2 U M2 U M' U2 M2","121212303030"]],"oll":[["1","R U2 R2 F R F' U2 R' F R F'","00000000010111010111"],["2","F R U R' U' F' f R U R' U' f'","00000000011111110010"],["3","f R U R' U' f' U' F R U R' U' F'","00000010010011011011"],["4","f R U R' U' f' U F R U R' U' F'","00001000110110010110"],["5","r' U2 R U R' U r","01000011000011011001"],["6","r U2 R' U' R U' r'","00001101110110000100"],["7","r U R' U R U2 r'","10010100011000001011"],["8","r' U' R U' R' U2 r","01110000100000110110"],["9","R U R' U' R' F R2 U R' U' F'","00010110110100100010"],["10","R U R' U R' F R F' R U2 R'","01011000001001011010"],["11","r U R' U R' F R F' R U2 r'","00011100011001001010"],["12","F R U R' U' F' U F R U R' U' F'","01001001100110010100"],["13","F U R U' R2 F' R U R U' R'","10010001011000011001"],["14","R' F R U R' F' R F U' F'","00010011110100110000"],["15","r' U' r R' U' R U r' U r","00010011010001011001"],["16","r U r' R U R' U' r U' r'","00011001110100010100"],["17","R U R' U R' F R F' U2 R' F R F'","00100010010011110010"],["18","r U R' U R U2 r2 U' R U' R' U2 r","00101000111010010010"],["19","M U R U R' U' M' R' F R F'","00101000010011010110"],["20","r U R' U' M2 U R U' R' U' M'","10101010010010010010"],["21","R U2 R' U' R U R' U' R U' R'","01010101101000101000"],["22","R U2 R2 U' R2 U' R2 U2 R","01010101001101100000"],["23","R2 D R' U2 R D' R' U2 R'","01111101101000000000"],["24","r U R' U' r' F R F'","01011111100000001000"],["25","F' r U R' U' r' F R","11011101001100000000"],["26","R U2 R' U' R U' R'","01011101100100000100"],["27","R U R' U R U2 R'","11010101001000001001"],["28","r U R' U' M U R U' R'","10111110010000000010"],["29","R U R' U' R U' R' F' U' F R U R'","00011110110000001010"],["30","F R' F R2 U' R' U' R U R' F2","10010110010100000011"],["31","R' U' F U R U' R' F' R","00001111110010001000"],["32","R U B' U' R' U R B R'","01001011100010011000"],["33","R U R' U' R' F R F'","00011011110000011000"],["34","R U R2 U' R' F R U R U' F'","10010011010100010001"],["35","R U2 R2 F R F' R U2 R'","01100011100010010001"],["36","L' U' L U' L' U L U L F' L' F","00100111010011100000"],["37","F R' F' R U R U' R'","00110110110000000011"],["38","R U R' U R U' R' U' R' F R F'","10011100010000001110"],["39","L F' L' U' L U F U' L'","10011001010000011100"],["40","R' F R U R' U' F' U R","00110011010001110000"],["41","R U R' U R U2 R' F R U R' U' F'","10010110010000101010"],["42","R' U' R U' R' U2 R F R U R' U' F'","01111000101000010010"],["43","F' U' L' U L F","00001111010111000000"],["44","F U R U' R' F'","10110100010000000111"],["45","F R U R' U' F'","00011011010101010000"],["46","R' U' R' F R F' U R","11100100000010000111"],["47","F' L' U' L U L' U' L U F","00000101110010001101"],["48","F R U R' U' R U R' U' F'","00010100011101100010"],["49","r U' r2 U r2 U r2 U' r","00000101011111100000"],["50","r' U r2 U' r2 U' r2 U r'","01000001001111110000"],["51","F U R U' R' U R U' R' F'","00010001110000011101"],["52","R U R' U R U' B U' B' R'","01000100100010001111"],["53","r' U' R U' R' U R U' R' U2 r","01000001000111010101"],["54","r U R' U R U' R' U R U2 r'","00000101010111000101"],["55","R' F R U R U' R2 F' R2 U' R' U R U R'","00010001111000111000"],["56","r' U' r U' R' U R U' R' U R r' U r","00010001010101010101"],["57","R U R' U' M' U R U' r'","10111011010000010000"]]};
+const DATA={"pos":[[[-1,1,1],[0,1,0]],[[0,1,1],[0,1,0]],[[-1,1,-1],[0,1,0]],[[-1,1,0],[0,1,0]],[[1,1,-1],[0,1,0]],[[0,1,-1],[0,1,0]],[[1,1,1],[0,1,0]],[[1,1,0],[0,1,0]],[[-1,1,1],[0,0,1]],[[0,1,1],[0,0,1]],[[1,1,1],[0,0,1]],[[-1,1,-1],[-1,0,0]],[[-1,1,0],[-1,0,0]],[[-1,1,1],[-1,0,0]],[[1,1,-1],[0,0,-1]],[[0,1,-1],[0,0,-1]],[[-1,1,-1],[0,0,-1]],[[1,1,1],[1,0,0]],[[1,1,0],[1,0,0]],[[1,1,-1],[1,0,0]]],"pll":[["Aa","y x' R2 D2 R' U' R D2 R' U R' x","002211323130"],["Ab","x R2 D2 R U R' D2 R U' R x'","003311120232"],["E","x' R U' R' D R U R' D' R U R' D R U' R' D' x","103012321230"],["F","R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R","023111302230"],["Ga","R2 U R' U R' U' R U' R2 U' D R' U R D'","033121302210"],["Gb","R' U' R U D' R2 U R' U R U' R U' R2 D","023131312200"],["Gc","R2 U' R U' R U R' U R2 U D' R U' R' D","023101332210"],["Gd","R U R' U' D R2 U' R U' R' U R' U R2 D'","013131302220"],["H","M2 U M2 U2 M2 U M2","020131202313"],["Ja","R' U L' U2 R U' R' U2 R L","111332220003"],["Jb","R U R' F' R U R' U' R' F R2 U' R'","100222033311"],["Na","R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'","200133022311"],["Nb","R' U R U' R' F' U' F R U R' F R' F' R U' R","002331220113"],["Ra","R U' R' U' R U R D R' U' R D' R' U2 R'","110232023301"],["Rb","R' U2 R U2 R' F R U R' U' R' F' R2","101322230013"],["T","R U R' U' R' F R2 U' R' U' R U R' F'","003131322210"],["Ua","R U' R U R U R U' R' U' R2","030101222313"],["Ub","R2 U R U R' U' R' U' R' U R'","010131222303"],["V","R' U R' U' R D' R' D R' U D' R2 U' R2 D R2","002311230123"],["Y","F R U' R' U' R U R' F' R U R' U' R' F R F'","002321210133"],["Z","M' U M2 U M2 U M' U2 M2","121212303030"]],"oll":[["1","R U2 R' R' F R F' U2 R' F R F'","00000000010111010111"],["2","F R U R' U' F' f R U R' U' f'","00000000011111110010"],["3","f R U R' U' f' U' F R U R' U' F'","00000010010011011011"],["4","f R U R' U' f' U F R U R' U' F'","00001000110110010110"],["5","r' U2 R U R' U r","01000011000011011001"],["6","r U2 R' U' R U' r'","00001101110110000100"],["7","r U R' U R U2 r'","10010100011000001011"],["8","r' U' R U' R' U2 r","01110000100000110110"],["9","R U R' U' R' F R2 U R' U' F'","00010110110100100010"],["10","R U R' U R' F R F' R U2 R'","01011000001001011010"],["11","r U R' U R' F R F' R U2 r'","00011100011001001010"],["12","F R U R' U' F' U F R U R' U' F'","01001001100110010100"],["13","F U R U2 R' U' R U R' F'","10010001011000011001"],["14","R' F R U R' F' R F U' F'","00010011110100110000"],["15","r' U' r R' U' R U r' U r","00010011010001011001"],["16","r U r' R U R' U' r U' r'","00011001110100010100"],["17","R U R' U R' F R F' U2 R' F R F'","00100010010011110010"],["18","r U R' U R U2 r2 U' R U' R' U2 r","00101000111010010010"],["19","M U R U R' U' M' R' F R F'","00101000010011010110"],["20","r U R' U' M2 U R U' R' U' M'","10101010010010010010"],["21","R U2 R' U' R U R' U' R U' R'","01010101101000101000"],["22","R U2 R2 U' R2 U' R2 U' U' R","01010101001101100000"],["23","y2 R2 D' R U2 R' D R U2 R","01111101101000000000"],["24","r U R' U' r' F R F'","01011111100000001000"],["25","F' r U R' U' r' F R","11011101001100000000"],["26","R U2 R' U' R U' R'","01011101100100000100"],["27","R U R' U R U2 R'","11010101001000001001"],["28","r U R' U' M U R U' R'","10111110010000000010"],["29","R U R' U' R U' R' F' U' F R U R'","00011110110000001010"],["30","F R' F R2 U' R' U' R U R' F2","10010110010100000011"],["31","R' U' F U R U' R' F' R","00001111110010001000"],["32","R U B' U' R' U R B R'","01001011100010011000"],["33","R U R' U' R' F R F'","00011011110000011000"],["34","R U R2 U' R' F R U R U' F'","10010011010100010001"],["35","R U2 R2 F R F' R U2 R'","01100011100010010001"],["36","L' U' L U' L' U L U L F' L' F","00100111010011100000"],["37","F R U' R' U' R U R' F'","00110110110000000011"],["38","R U R' U R U' R' U' R' F R F'","10011100010000001110"],["39","L F' L' U' L U F U' L'","10011001010000011100"],["40","R' F R U R' U' F' U R","00110011010001110000"],["41","R U R' U R U2 R' F R U R' U' F'","10010110010000101010"],["42","R' U' R U' R' U2 R F R U R' U' F'","01111000101000010010"],["43","F' U' L' U L F","00001111010111000000"],["44","F U R U' R' F'","10110100010000000111"],["45","F R U R' U' F'","00011011010101010000"],["46","R' U' R' F R F' U R","11100100000010000111"],["47","F' L' U' L U L' U' L U F","00000101110010001101"],["48","F R U R' U' R U R' U' F'","00010100011101100010"],["49","r U' r2 U r2 U r2 U' r","00000101011111100000"],["50","r' U r2 U' r2 U' r2 U r'","01000001001111110000"],["51","f R U R' U' R U R' U' f'","00010001110000011101"],["52","y2 R' F' U' F U' R U R' U R","01000100100010001111"],["53","r' U' R U' R' U R U' R' U2 r","01000001000111010101"],["54","r U R' U R U' R' U R U2 r'","00000101010111000101"],["55","R' F R U R U' R2 F' R2 U' R' U R U R'","00010001111000111000"],["56","r' U' r U' R' U R U' R' U R r' U r","00010001010101010101"],["57","R U R' U' M' U R U' r'","10111011010000010000"]]};
 let db={algo:{},cubes:{}};try{db=Object.assign(db,JSON.parse(localStorage.cubeData||'{}'))}catch{}
 const save=()=>{try{localStorage.cubeData=JSON.stringify(db)}catch{}};
 const flip=v=>[v[0],0-v[1],0-v[2]],same=(a,b)=>a.every((v,i)=>v===b[i]);
@@ -303,13 +309,13 @@ function analyze(moves){
   const top=read(),oriented=top.slice(0,8).every(c=>c==='U');
   const finish=()=>{
     const r=db.algo[stage.id],limit=stage.a.split(' ').reduce((n,m)=>n+(m.includes('2')?2:1),0)+4;
-    if(moves-stage.m0<=limit){r.ok++;const t=(performance.now()-stage.t0)/1000;r.best=r.best?Math.min(r.best,t):t}
+    const hit=detect(stage.id,log.slice(stage.m0));if(hit)used(stage.id,hit);if(hit||moves-stage.m0<=limit){r.ok++;const t=(performance.now()-stage.t0)/1000;(r.t||=[]).push(t);r.best=r.best?Math.min(r.best,t):t}
     stage=null;save();
   };
   const begin=(set,key)=>{
-    did[set]=1;const c=lookup[set+norm(key,set)];if(!c)return;
+    did[set]=1;const c=lookup[set+norm(key,set)];if(!c)return;const own=db.alg[set+c.n]||c.a;
     const id=set+c.n;(db.algo[id]||={seen:0,ok:0,best:0}).seen++;
-    stage={id,s:set,a:c.a,m0:moves,t0:performance.now()};save();
+    stage={id,s:set,a:own,m0:moves,t0:performance.now()};save();
   };
   if(stage?.s==='oll'&&oriented)finish();
   if(!oriented){if(!did.oll)begin('oll',top.map(c=>c==='U'?1:0).join(''))}
@@ -357,5 +363,199 @@ $('page').onclick=e=>{
     $('info').textContent=`${n}: ${a} | seen ${r.seen}, correct ${r.ok}, best ${r.best?fmt(r.best):'-'}`;
   }
 };
-status();next();show();
+const ic=d=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="${d}"/></svg>`;
+const I={cube:'M4 4v5h5M5 9a8 8 0 1 1-1 5',gyro:'M12 3a9 9 0 1 0 .1 0M15 9l-2 4-4 2 2-4z',algo:'M3 9l9-4 9 4-9 4zM7 11v5c3 2 7 2 10 0v-5',set:'M12 9a3 3 0 1 0 .1 0M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2',off:'M12 3v9M7 6a8 8 0 1 0 10 0',dev:'M7 3h10v18H7zM11 18h2',del:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',edit:'M5 19l1-4 10-10 3 3-10 10z'};
+$('menu').innerHTML=[['cube','Reset cube'],['gyro','Reset gyro'],['algo','Algorithm'],['set','Settings'],['off','Disconnect']].map(([a,t])=>`<button data-a="${a}" class="${a==='algo'||a==='set'?'':'c'}">${ic(I[a])}${t}</button>`).join('');
+$('more').onclick=()=>$('menu').hidden=!$('menu').hidden;
+const oldStatus=status;
+status=()=>{oldStatus();$('more').hidden=!!puzzle;$('menu').querySelectorAll('.c').forEach(b=>b.hidden=!puzzle)};
+db.info||={};db.alg||={};
+// wide, slice and rotation moves
+const T={r:['R',[0,1]],l:['L',[0,1]],f:['F',[0,1]],M:['L',[0]],S:['F',[0]],z:['F',[-1,0,1]],d:['D',[0,1]],x:['R',[-1,0,1]],y:['U',[-1,0,1]]};
+const spinV=(v,n,d)=>{const k=dot(v,n),c=[n[1]*v[2]-n[2]*v[1],n[2]*v[0]-n[0]*v[2],n[0]*v[1]-n[1]*v[0]];return n.map((a,i)=>a*k+d*c[i])};
+const oldTurn=turn;
+function quick(m){const [f,l]=T[m[0]]||[m[0],[1]],n=faces[f][0],d=m.includes("'")?1:-1;
+  for(let i=0;i<(m.includes('2')?2:1);i++)for(const t of stickers)if(l.includes(dot(t.p,n))){t.p=spinV(t.p,n,d);t.n=spinV(t.n,n,d);place(t)}}
+turn=m=>T[m[0]]?quick(m):oldTurn(m);
+function arrow(m){
+  document.querySelectorAll('.arrow').forEach(e=>e.remove());if(!m)return;
+  const n=faces[(T[m[0]]||[m[0]])[0]][0],[x,y,z]=n,e=document.createElement('div');
+  const r=x?`rotateY(${x*90}deg)`:y?`rotateX(${y*90}deg)`:z<0?'rotateY(180deg)':'';
+  e.className='arrow';e.style.cssText=`width:170px;height:170px;left:-85px;top:-85px;background:none;backface-visibility:visible;transform:translate3d(${x*85}px,${-y*85}px,${z*85}px) ${r}`;
+  e.innerHTML=`<svg viewBox="0 0 100 100" style="transform:scaleX(${m.includes("'")?-1:1})" fill="none" stroke="#8b6cff" stroke-width="7"><path d="M50 14A36 36 0 1 1 14 50"/><path d="M4 60l10-14 12 12"/></svg>`;
+  $('c3d').append(e);
+}
+// hand notation (yellow top, blue front) to the face turns the cube reports
+function convert(alg){
+  const out=[];let rots=[];
+  const world=v=>{for(let i=rots.length-1;i>=0;i--)v=spinV(v,rots[i][0],-rots[i][1]);return [v[0],0-v[1],0-v[2]]};
+  const face=(f,m,i)=>{const w=world(faces[f][0]);const g=Object.keys(faces).find(k=>faces[k][0].every((a,j)=>a===w[j]));out.push({w:g+m,i})};
+  const rot=(f,m)=>{for(let k=0;k<(m==='2'?2:1);k++)rots.push([faces[f][0],m==="'"?1:-1])};
+  const inv=m=>m==="'"?'':m==='2'?'2':"'";
+  alg.split(' ').forEach((t,i)=>{
+    const c=t[0],m=t.slice(1);
+    if(c==='x')rot('R',m);else if(c==='z')rot('F',m);else if(c==='S'){face('F',inv(m),i);face('B',m,i);rot('F',m)}else if(c==='d'){face('U',m,i);rot('D',m)}else if(c==='y')rot('U',m);
+    else if(c==='r'){face('L',m,i);rot('R',m)}
+    else if(c==='l'){face('R',m,i);rot('L',m)}
+    else if(c==='f'){face('B',m,i);rot('F',m)}
+    else if(c==='M'){face('R',m,i);face('L',inv(m),i);rot('R',inv(m))}
+    else face(c,m,i);
+  });
+  return out;
+}
+const invert=a=>a.split(' ').reverse().map(m=>m.includes('2')?m.replace("'",''):m.includes("'")?m[0]:m+"'").join(' ');
+// free scramble mode
+let bad=0;
+const oldPaint=paint,oldTrack=track;
+track=m=>{
+  if(state==='drill')return drillMove(m);
+  oldTrack(m);bad=wrong.length?bad+1:0;
+  if(bad>20){bad=0;state='free';wrong=[];$('scr').innerHTML='<button class="free" data-f="new">New Scramble</button> <button class="free" data-f="time">Start Timer</button>';$('msg').textContent=''}
+};
+$('scr').onclick=e=>{const f=e.target.dataset.f;if(!f)return;e.stopPropagation();
+  if(f==='new')next();else{state='ready';$('scr').textContent='Your own scramble';$('time').textContent='0.00';$('time').className='go'}};
+// case page, demo, setup, practice
+const PCT={"y x' R2 D2 R' U' R D2 R' U R' x": "71.2", "x R' U R' D2 R U' R' D2 R2 x'": "31.1", "y' R U R' F' r U R' U' r' F R2 U' R'": "10.2", "R U2 R' R' F R F' U2 R' F R F'": "92.0", "F R U R' U' S F' R U R' U' R' F R f'": "8.3", "y F R U R' U' F' r' U r2 U' r2 U' r2 U r'": "3.4", "F U R U2 R' U' R U R' F'": "49.4", "r U' r' U' r U r' F' U F": "44.4", "F U R U' R2 F' R U R U' R'": "25.8", "R U R' U R' F R F' U2 R' F R F'": "61.6", "f R U R' U' f' U' R U R' U' R' F R F'": "18.0", "y' f R U R' U' f' U R U R' U' R' F R F'": "11.7", "R U2 R2 U' R2 U' R2 U' U' R": "89.8", "f R U R' U' S' R U R' U' F'": "11.3", "R' U2 R2 U R2 U R2 U2 R'": "4.1", "y2 R2 D' R U2 R' D R U2 R": "67.6", "R2 D R' U2 R D' R' U2 R'": "36.7", "y2 R' U' R U' R' U2 R2 U R' U R U2 R'": "6.1", "r U R' U' M U R U' R'": "89.6", "r U R' U' r' F R2 U' R' U' R U R' F'": "19.1", "y2 M' U M U2 M' U M": "5.7", "F R U' R' U' R U R' F'": "86.3", "F R' F' R U R U' R'": "22.8", "R U R' U' R' F R F' R U R' U' R' F R F'": "2.8", "f R U R' U' R U R' U' f'": "94.5", "y2 F R U R' U' R U R' U' R U R' U' R U R' U' F'": "9.6", "y r' F' U' F U F' U' F U r": "3.6", "y2 R' F' U' F U' R U R' U R": "43.9", "y F R U R' U' F' U2 R U R' U R U2 R'": "29.9", "R' U' R U' R' U y' R' U R B": "17.8"};
+const EXTRA={"pllAa": ["x R' U R' D2 R U' R' D2 R2 x'", "y' R U R' F' r U R' U' r' F R2 U' R'"], "pllAb": ["x' R U' R D2 R' U R D2 R2 x", "l U' R D2 R' U R D2 R2 x"], "pllH": ["M2 U' M2 U2 M2 U' M2", "R2 U2 R U2 R2 U2 R2 U2 R U2 R2"], "pllJa": ["x R2 F R F' R U2 r' U r U2 x'"], "pllJb": ["R U2 R' U' R U2 L' U R' U' L"], "pllNb": ["r' D' F r U' r' F' D r2 U r' U' r' F r F'"], "pllRa": ["R U R' F' R U2 R' U2 R' F R U R U2 R'", "L U2 L' U2 L F' L' U' L U L F L2"], "pllUa": ["M2 U M U2 M' U M2"], "pllUb": ["M2 U' M U2 M' U' M2"], "pllY": ["F R' F R2 U' R' U' R U R' F' R U R' U' F'"], "oll1": ["F R U R' U' S F' R U R' U' R' F R f'", "y F R U R' U' F' r' U r2 U' r2 U' r2 U r'"], "oll13": ["r U' r' U' r U r' F' U F", "F U R U' R2 F' R U R U' R'"], "oll17": ["f R U R' U' f' U' R U R' U' R' F R F'", "y' f R U R' U' f' U R U R' U' R' F R F'"], "oll22": ["f R U R' U' S' R U R' U' F'", "R' U2 R2 U R2 U R2 U2 R'"], "oll23": ["R2 D R' U2 R D' R' U2 R'", "y2 R' U' R U' R' U2 R2 U R' U R U2 R'"], "oll28": ["r U R' U' r' F R2 U' R' U' R U R' F'", "y2 M' U M U2 M' U M"], "oll37": ["F R' F' R U R U' R'", "R U R' U' R' F R F' R U R' U' R' F R F'"], "oll51": ["y2 F R U R' U' R U R' U' R U R' U' R U R' U' F'", "y r' F' U' F U F' U' F U r"], "oll52": ["y F R U R' U' F' U2 R U R' U R U2 R'", "R' U' R U' R' U y' R' U R B"]};
+let cur,drill=null,timer;
+const stat=id=>{const r=db.algo[id]||={seen:0,ok:0,best:0};r.t||=[];return r};
+function casePage(i){
+  const [n,a,k]=DATA[tab][i],id=tab+n,r=db.algo[id]||{seen:0,ok:0,best:0},t=[...(r.t||[])].sort((a,b)=>a-b);
+  cur={i,n,id,k,alg:db.alg[id]||a};
+  const box=(h,v)=>`<div class="st">${h}<b>${v}</b></div>`;
+  $('page').innerHTML=`<header><button data-go="${tab}">‹</button><h2>${n}</h2></header>
+<div class="hero">${pic(k,tab).replace(/width="63" height="63"/,'width="120" height="120"')}<span><button class="plus" data-do="setup">+</button><br>Setup</span></div>
+<div class="two"><button data-do="demo">Demo</button><button data-do="practice">Practice</button>${box('Best time',r.best?fmt(r.best):'-')}${box('Median time',t.length?fmt(t[t.length>>1]):'-')}${box('Encounter',r.seen+' times')}${box('Percentage',r.seen?Math.round(100*r.ok/r.seen)+'%':'-')}</div>
+<p id="info"></p><h2>Algorithm</h2>`+[a,...(EXTRA[id]||[])].map((x,j)=>`<button class="wide alg ${x===cur.alg?'on':''}" data-alg="${x}">${db.algo[id]?.star===x?'<i class="star">★</i>':''}${j?'':'<small>recommended</small><br>'}${x}${PCT[x]?`<br><small class="pct">${PCT[x]}%</small>`:''}</button>`).join('');
+}
+function startDrill(mode){
+  if(mode!=='demo'&&!puzzle){$('info').textContent='Connect your cube first.';return}
+  quit();$('page').hidden=true;document.body.classList.add('drill');$('time').textContent='';$('msg').textContent='';
+  if(mode==='demo'){
+    const snap=stickers.map(t=>[t,t.p,t.n]);newCube();quick('x2');invert(cur.alg).split(' ').forEach(quick);
+    drill={mode,snap,old:snap.map(a=>a[0].el),list:cur.alg.split(' '),at:0,play:true};state='demo';$('pause').hidden=false;step();
+  }else{
+    if(!stickers.every(t=>t.n.every((v,j)=>v===t.h[j]))){quitDrill();openPage(()=>casePage(cur.i));$('info').textContent='Solve your cube first, then tap again.';return}
+    $('pause').hidden=true;state='drill';drill={mode};phase(false);
+  }
+}
+function step(){
+  const l=drill.list;
+  $('scr').innerHTML=l.map((m,j)=>`<span class="${j<drill.at?'ok':j===drill.at?'half':''}">${m}</span>`).join(' ');
+  arrow(l[drill.at]);
+  timer=setTimeout(()=>{if(!drill.play)return;if(drill.at<l.length){turn(l[drill.at++]);step()}},900);
+}
+function phase(solving){
+  const list=convert(solving?cur.alg:invert(cur.alg)),toks=cur.alg.split(' ');
+  drill.solving=solving;seq=list.map(o=>o.w);done=part=0;wrong=[];drill.clean=true;drill.t0=0;
+  view=solving?home().rotate(180,0,0):home();draw();
+  paint=()=>{
+    if(!solving)oldPaint();
+    else{const at=list[done]?.i??toks.length;
+      $('scr').innerHTML=toks.map((m,j)=>`<span class="${j<at?'ok':j===at?(wrong.length?'bad':part?'half':''):''}">${m}</span>`).join(' ')+(wrong.length?'<br>Undo: '+wrong.slice().reverse().map(w=>`<span class="bad">${name(w[0],4-w[1])}</span>`).join(' '):'')}
+    arrow(wrong.length?null:seq[done]);
+  };
+  paint();
+  $('msg').textContent=solving?'Now do the algorithm, yellow on top.':'Setup: hold white top, green front.';
+}
+function drillMove(m){
+  if(drill.solving)drill.t0||=performance.now();
+  const before=done;state='x';oldTrack(m);state='drill';$('time').textContent='';$('time').className='';
+  if(wrong.length)drill.clean=false;
+  if(done<seq.length||wrong.length)return;
+  if(!drill.solving){if(drill.mode==='practice')phase(true);else{$('msg').textContent='Case is set up. Tap Quit.';arrow()}return}
+  if(cur.f2l){$('msg').textContent='Done. Solve the cube to go again.';arrow();state='x';return}
+  const r=stat(cur.id),t=(performance.now()-drill.t0)/1000;r.seen++;if(drill.clean){used(cur.id,cur.alg);r.ok++;r.t.push(t);r.best=r.best?Math.min(r.best,t):t}save();
+  $('msg').textContent=`Done in ${fmt(t)}. Solve the cube to go again.`;arrow();state='x';
+}
+function quitDrill(){
+  clearTimeout(timer);arrow();paint=oldPaint;document.body.classList.remove('drill');view=home();
+  if(state==='demo'){stickers=drill.snap.map(([t,p,n])=>Object.assign(t,{p,n}));$('c3d').replaceChildren(...drill.old);stickers.forEach(place)}
+  drill=null;draw();state=puzzle?'scrambling':'idle';next();
+}
+$('quit').onclick=()=>{quitDrill();openPage(()=>casePage(cur.i))};
+$('pause').onclick=()=>{drill.play=!drill.play;$('pause').textContent=drill.play?'Pause':'Play';clearTimeout(timer);if(drill.play)step()};
+// settings
+const row=(g,i,h,s)=>`<button class="wide row" data-go="${g}">${ic(I[i])}<span><b>${h}</b><small>${s}</small></span>›</button>`;
+setPage=()=>{$('page').innerHTML=`<header><button data-go="close">‹</button><h2>Settings</h2></header>${row('dev','dev','Devices','Your cubes')}${row('cal','gyro','Calibrate gyro','Match the screen to your cube')}${row('wipe','del','Reset stats','Times and learned cases')}`};
+const esc=s=>String(s).replace(/[<>&"]/g,'');
+function devPage(){
+  $('page').innerHTML=`<header><button data-go="settings">‹</button><h2>Devices</h2></header>`+(Object.keys(db.cubes).map(id=>{const v=db.info[id]||{};
+    return `<div class="card"><label>${ic(I.edit)} ${esc(id)}<input data-id="${esc(id)}" value="${esc(db.cubes[id])}" placeholder="Custom name"></label><p>Used in ${v.solves||0} solves<br>MAC ${esc(v.mac||'-')}</p><button class="wide" data-rm="${esc(id)}">Delete Device</button></div>`}).join('')||'<p>No cubes yet.</p>');
+  $('page').querySelectorAll('input').forEach(i=>i.oninput=()=>{db.cubes[i.dataset.id]=i.value;save();status()});
+}
+const oldClick=$('page').onclick;
+$('page').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.go==='dev')devPage();
+  else if(d.go==='settings')setPage();
+  else if(d.go==='pll'||d.go==='oll'){tab=d.go;algoPage()}
+  else if(d.i)casePage(+d.i);
+  else if(d.do)startDrill(d.do);
+  else if(d.alg){db.alg[cur.id]=d.alg;save();casePage(cur.i)}
+  else if(d.rm){delete db.cubes[d.rm];delete db.info[d.rm];save();devPage()}
+  else if(d.go==='wipe'){const s=b.querySelector('small');if(Date.now()-armed>3000){armed=Date.now();s.textContent='Tap again to erase';return}times=[];db.algo={};save();show();s.textContent='Erased';armed=0}
+  else oldClick(e);
+};
+// which algorithm was used: compare the face turns, ignoring the top-layer turns before and after
+let log=[];
+function shape(list){
+  const g=[],axis={U:0,D:0,R:1,L:1,F:2,B:2};
+  for(const m of list){
+    const f=m[0],a=m.includes('2')?2:m.includes("'")?3:1;let last=g[g.length-1];
+    if(!last||last.x!==axis[f])g.push(last={x:axis[f],t:{}});
+    last.t[f]=((last.t[f]||0)+a)%4;
+    if(!last.t[f])delete last.t[f];
+    if(!Object.keys(last.t).length)g.pop();
+  }
+  const out=g.map(o=>Object.keys(o.t).sort().map(f=>f+o.t[f]).join(''));
+  const top=v=>/^D\d$/.test(v);
+  while(out.length&&top(out[0]))out.shift();
+  while(out.length&&top(out[out.length-1]))out.pop();
+  return out.join(' ');
+}
+function detect(id,turns){
+  const set=id.slice(0,3),c=DATA[set].find(d=>set+d[0]===id),got=shape(turns);
+  for(const a of [c[1],...(EXTRA[id]||[])])
+    for(const y of ['','y ',"y' ",'y2 '])if(shape(convert(y+a).map(o=>o.w))===got)return a;
+}
+function used(id,a){
+  const r=stat(id);r.alt||={};
+  if(!r.star||r.star===a){r.star=a;r.alt={}}
+  else if((r.alt[a]=(r.alt[a]||0)+1)>=10){r.star=a;r.alt={}}
+  save();
+}
+status();
+const F2L={"FR":[["F' U F","xxRxURxxxxxxxFxxxxxFFxRxxxx"],["F' U' F","xxxRUxxxFxxDxFxxxxRxxxRxxxx"],["R U R'","xFxxUxxxRxxFxFxxxxDxxxRxxxx"],["R U' R'","xxxxUxFFxRRxxFxxxxxxxxRxxxx"],["F' U F R U R'","xxxFUxxxxxxxxFxxxRxxxxRxDxx"],["F' U' F R U R'","DxxxUFxxxxxxxFxxxxxRxxRxxxx"],["F' U2 F R U R'","xxDxUxxxxxxxxFRxxxxxRFRxxxx"],["F' U2 F R U2 R'","xxxxUFxxxxxxxFxxxDxRxxRxFxx"],["R U R' F' U' F","DxxxUxxRxxFxxFxxxxxxxxRxxxx"],["R U' R' F' U' F","xRxxUxxxxxxxxFxxxDxxxxRxFxx"],["R U2 R' F' U2 F","xxxxUxxRxxFxxFxxxRxxxxRxDxx"],["F' U F U R U' R'","xFxxUxxxxxxxxFxxxFxxxxRxRxx"],["F' U F U' F' U' F","xxxRUxFxxRxxxFxxxxxxxxRxxxx"],["F' U F U2 R U R'","xxxxUxxFFxRDxFxxxxRxxxRxxxx"],["F' U' F U R U' R'","RxxxUxxxxxxxxFRxxxxxxFRxxxx"],["F' U' F U' F' U' F","xxxxURFxxRxxxFxxxxxFxxRxxxx"],["F' U' F U2 F' U F","xRxxUxRxxDxxxFxxxxxxxxRxxxx"],["F' U2 F U F' U' F","xxxxUxxRDxFRxFxxxxFxxxRxxxx"],["F' U2 F U' F' U F","xxDxUxxRxxFxxFxxxxxxRxRxxxx"],["F' U2 F U' R U R'","xxxFUxRxxDxxxFxxxxxxxxRxxxx"],["F' U2 F U2 F' U F","xxxxURRxxDxxxFxxxxxFxxRxxxx"],["R U R' U' F' U' F","xxxRUxxxxxxxxFxxxFxxxxRxRxx"],["R U R' U2 R U' R'","xxFFUxxxxxxxxFxxxxxxDxRxxxx"],["R U' R' U R U R'","xFRxUxxxxxxxxFxxxxxxFxRxxxx"],["R U' R' U' F' U' F","FxxxUxxxxxxxxFRxxxxxxFRxxxx"],["R U' R' U' R U R'","RxxxUFxxxxxxxFxxxxxRxxRxxxx"],["R U' R' U2 F' U' F","xxxxURxxRxxFxFxxxxDFxxRxxxx"],["R U' R' U2 R U' R'","xxFxUxxxxxxxxFFxxxxxDRRxxxx"],["R U2 R' U F' U' F","xRFxUxxxxxxxxFxxxxxxDxRxxxx"],["R U2 R' U R U R'","xxRxUxxxxxxxxFFxxxxxFRRxxxx"],["R U2 R' U R U' R'","xxxxUFDxxFxxxFxxxxxRxxRxxxx"],["R U2 R' U' R U R'","xxxxUFxxDxxRxFxxxxFRxxRxxxx"],["R U2 R' U2 R U' R'","xxFxUxxFxxRxxFxxxxxxDxRxxxx"],["R U R' F' U F R U R'","xxxxUxxFDxRRxFxxxxFxxxRxxxx"],["R U R' F' U2 F R U R'","xRDxUxxxxxxxxFxxxxxxRxRxxxx"],["F' U F R U' R' U2 R U R'","xxxxUxxxxxxxxFRxxDxxxFRxFxx"],["R U' R' F' U F U2 F' U' F","xxxxUxxxxxxxxFRxxRxxxFRxDxx"],["R U2 R' F' U2 F U' R U R'","xxxxUxxxDxxRxFFxxxFxxRRxxxx"],["F' U F U' R U2 R' U2 R U' R'","xxxxUxxxxxxxxFRxxFxxxFRxRxx"],["R U' R' U R U2 R' U R U' R'","xxxxUxxxxxxxxFFxxRxxxRRxDxx"],["R U' R' U' R U R' U2 R U' R'","xxxxUxxxxxxxxFFxxDxxxRRxFxx"]],"FL":[["F U' F'","LxxLUxxxxxxxxFxxxxxFFxLxxxx"],["F U F'","xxxxULFxxDxxxFxxxxLxxxLxxxx"],["L' U' L","xFxxUxLxxFxxxFxxxxDxxxLxxxx"],["L' U L","xxxxUxxFFxLLxFxxxxxxxxLxxxx"],["F U' F' L' U' L","xxxxUFxxxxxxxFxLxxxxxxLxDxx"],["F U F' L' U' L","xxDFUxxxxxxxxFxxxxxLxxLxxxx"],["F U2 F' L' U' L","DxxxUxxxxxxxLFxxxxxxLFLxxxx"],["F U2 F' L' U2 L","xxxFUxxxxxxxxFxDxxxLxxLxFxx"],["L' U' L F U F'","xxDxUxxLxxFxxFxxxxxxxxLxxxx"],["L' U L F U F'","xLxxUxxxxxxxxFxDxxxxxxLxFxx"],["L' U2 L F U2 F'","xxxxUxxLxxFxxFxLxxxxxxLxDxx"],["F U' F' U' L' U L","xFxxUxxxxxxxxFxFxxxxxxLxLxx"],["F U' F' U F U F'","xxxxULxxFxxLxFxxxxxxxxLxxxx"],["F U' F' U2 L' U' L","xxxxUxFFxDLxxFxxxxLxxxLxxxx"],["F U F' U' L' U L","xxLxUxxxxxxxLFxxxxxxxFLxxxx"],["F U F' U F U F'","xxxLUxxxFxxLxFxxxxxFxxLxxxx"],["F U F' U2 F U' F'","xLxxUxxxLxxDxFxxxxxxxxLxxxx"],["F U2 F' U' F U F'","xxxxUxDLxLFxxFxxxxFxxxLxxxx"],["F U2 F' U F U' F'","DxxxUxxLxxFxxFxxxxxxLxLxxxx"],["F U2 F' U L' U' L","xxxxUFxxLxxDxFxxxxxxxxLxxxx"],["F U2 F' U2 F U' F'","xxxLUxxxLxxDxFxxxxxFxxLxxxx"],["L' U' L U F U F'","xxxxULxxxxxxxFxFxxxxxxLxLxx"],["L' U' L U2 L' U L","FxxxUFxxxxxxxFxxxxxxDxLxxxx"],["L' U L U' L' U' L","LFxxUxxxxxxxxFxxxxxxFxLxxxx"],["L' U L U F U F'","xxFxUxxxxxxxLFxxxxxxxFLxxxx"],["L' U L U L' U' L","xxLFUxxxxxxxxFxxxxxLxxLxxxx"],["L' U L U2 F U F'","xxxLUxLxxFxxxFxxxxDFxxLxxxx"],["L' U L U2 L' U L","FxxxUxxxxxxxFFxxxxxxDLLxxxx"],["L' U2 L U' F U F'","FLxxUxxxxxxxxFxxxxxxDxLxxxx"],["L' U2 L U' L' U' L","LxxxUxxxxxxxFFxxxxxxFLLxxxx"],["L' U2 L U' L' U L","xxxFUxxxDxxFxFxxxxxLxxLxxxx"],["L' U2 L U L' U' L","xxxFUxDxxLxxxFxxxxFLxxLxxxx"],["L' U2 L U2 L' U L","FxxxUxxFxxLxxFxxxxxxDxLxxxx"],["L' U' L F U' F' L' U' L","xxxxUxDFxLLxxFxxxxFxxxLxxxx"],["L' U' L F U2 F' L' U' L","DLxxUxxxxxxxxFxxxxxxLxLxxxx"],["F U' F' L' U L U2 L' U' L","xxxxUxxxxxxxLFxDxxxxxFLxFxx"],["L' U L F U' F' U2 F U F'","xxxxUxxxxxxxLFxLxxxxxFLxDxx"],["L' U2 L F U2 F' U L' U' L","xxxxUxDxxLxxFFxxxxFxxLLxxxx"],["F U' F' U L' U2 L U2 L' U L","xxxxUxxxxxxxLFxFxxxxxFLxLxx"],["L' U L U' L' U2 L U' L' U L","xxxxUxxxxxxxFFxLxxxxxLLxDxx"],["L' U L U L' U' L U2 L' U L","xxxxUxxxxxxxFFxDxxxxxLLxFxx"]],"BR":[["y F' U F","xxRxURxxxxxxxFxxxxxFFxRxxxx"],["y F' U' F","xxxRUxxxFxxDxFxxxxRxxxRxxxx"],["y R U R'","xFxxUxxxRxxFxFxxxxDxxxRxxxx"],["y R U' R'","xxxxUxFFxRRxxFxxxxxxxxRxxxx"],["y F' U F R U R'","xxxFUxxxxxxxxFxxxRxxxxRxDxx"],["y F' U' F R U R'","DxxxUFxxxxxxxFxxxxxRxxRxxxx"],["y F' U2 F R U R'","xxDxUxxxxxxxxFRxxxxxRFRxxxx"],["y F' U2 F R U2 R'","xxxxUFxxxxxxxFxxxDxRxxRxFxx"],["y R U R' F' U' F","DxxxUxxRxxFxxFxxxxxxxxRxxxx"],["y R U' R' F' U' F","xRxxUxxxxxxxxFxxxDxxxxRxFxx"],["y R U2 R' F' U2 F","xxxxUxxRxxFxxFxxxRxxxxRxDxx"],["y F' U F U R U' R'","xFxxUxxxxxxxxFxxxFxxxxRxRxx"],["y F' U F U' F' U' F","xxxRUxFxxRxxxFxxxxxxxxRxxxx"],["y F' U F U2 R U R'","xxxxUxxFFxRDxFxxxxRxxxRxxxx"],["y F' U' F U R U' R'","RxxxUxxxxxxxxFRxxxxxxFRxxxx"],["y F' U' F U' F' U' F","xxxxURFxxRxxxFxxxxxFxxRxxxx"],["y F' U' F U2 F' U F","xRxxUxRxxDxxxFxxxxxxxxRxxxx"],["y F' U2 F U F' U' F","xxxxUxxRDxFRxFxxxxFxxxRxxxx"],["y F' U2 F U' F' U F","xxDxUxxRxxFxxFxxxxxxRxRxxxx"],["y F' U2 F U' R U R'","xxxFUxRxxDxxxFxxxxxxxxRxxxx"],["y F' U2 F U2 F' U F","xxxxURRxxDxxxFxxxxxFxxRxxxx"],["y R U R' U' F' U' F","xxxRUxxxxxxxxFxxxFxxxxRxRxx"],["y R U R' U2 R U' R'","xxFFUxxxxxxxxFxxxxxxDxRxxxx"],["y R U' R' U R U R'","xFRxUxxxxxxxxFxxxxxxFxRxxxx"],["y R U' R' U' F' U' F","FxxxUxxxxxxxxFRxxxxxxFRxxxx"],["y R U' R' U' R U R'","RxxxUFxxxxxxxFxxxxxRxxRxxxx"],["y R U' R' U2 F' U' F","xxxxURxxRxxFxFxxxxDFxxRxxxx"],["y R U' R' U2 R U' R'","xxFxUxxxxxxxxFFxxxxxDRRxxxx"],["y R U2 R' U F' U' F","xRFxUxxxxxxxxFxxxxxxDxRxxxx"],["y R U2 R' U R U R'","xxRxUxxxxxxxxFFxxxxxFRRxxxx"],["y R U2 R' U R U' R'","xxxxUFDxxFxxxFxxxxxRxxRxxxx"],["y R U2 R' U' R U R'","xxxxUFxxDxxRxFxxxxFRxxRxxxx"],["y R U2 R' U2 R U' R'","xxFxUxxFxxRxxFxxxxxxDxRxxxx"],["y R U R' F' U F R U R'","xxxxUxxFDxRRxFxxxxFxxxRxxxx"],["y R U R' F' U2 F R U R'","xRDxUxxxxxxxxFxxxxxxRxRxxxx"],["y F' U F R U' R' U2 R U R'","xxxxUxxxxxxxxFRxxDxxxFRxFxx"],["y R U' R' F' U F U2 F' U' F","xxxxUxxxxxxxxFRxxRxxxFRxDxx"],["y R U2 R' F' U2 F U' R U R'","xxxxUxxxDxxRxFFxxxFxxRRxxxx"],["y F' U F U' R U2 R' U2 R U' R'","xxxxUxxxxxxxxFRxxFxxxFRxRxx"],["y R U' R' U R U2 R' U R U' R'","xxxxUxxxxxxxxFFxxRxxxRRxDxx"],["y R U' R' U' R U R' U2 R U' R'","xxxxUxxxxxxxxFFxxDxxxRRxFxx"]],"BL":[["y' F U' F'","LxxLUxxxxxxxxFxxxxxFFxLxxxx"],["y' F U F'","xxxxULFxxDxxxFxxxxLxxxLxxxx"],["y' L' U' L","xFxxUxLxxFxxxFxxxxDxxxLxxxx"],["y' L' U L","xxxxUxxFFxLLxFxxxxxxxxLxxxx"],["y' F U' F' L' U' L","xxxxUFxxxxxxxFxLxxxxxxLxDxx"],["y' F U F' L' U' L","xxDFUxxxxxxxxFxxxxxLxxLxxxx"],["y' F U2 F' L' U' L","DxxxUxxxxxxxLFxxxxxxLFLxxxx"],["y' F U2 F' L' U2 L","xxxFUxxxxxxxxFxDxxxLxxLxFxx"],["y' L' U' L F U F'","xxDxUxxLxxFxxFxxxxxxxxLxxxx"],["y' L' U L F U F'","xLxxUxxxxxxxxFxDxxxxxxLxFxx"],["y' L' U2 L F U2 F'","xxxxUxxLxxFxxFxLxxxxxxLxDxx"],["y' F U' F' U' L' U L","xFxxUxxxxxxxxFxFxxxxxxLxLxx"],["y' F U' F' U F U F'","xxxxULxxFxxLxFxxxxxxxxLxxxx"],["y' F U' F' U2 L' U' L","xxxxUxFFxDLxxFxxxxLxxxLxxxx"],["y' F U F' U' L' U L","xxLxUxxxxxxxLFxxxxxxxFLxxxx"],["y' F U F' U F U F'","xxxLUxxxFxxLxFxxxxxFxxLxxxx"],["y' F U F' U2 F U' F'","xLxxUxxxLxxDxFxxxxxxxxLxxxx"],["y' F U2 F' U' F U F'","xxxxUxDLxLFxxFxxxxFxxxLxxxx"],["y' F U2 F' U F U' F'","DxxxUxxLxxFxxFxxxxxxLxLxxxx"],["y' F U2 F' U L' U' L","xxxxUFxxLxxDxFxxxxxxxxLxxxx"],["y' F U2 F' U2 F U' F'","xxxLUxxxLxxDxFxxxxxFxxLxxxx"],["y' L' U' L U F U F'","xxxxULxxxxxxxFxFxxxxxxLxLxx"],["y' L' U' L U2 L' U L","FxxxUFxxxxxxxFxxxxxxDxLxxxx"],["y' L' U L U' L' U' L","LFxxUxxxxxxxxFxxxxxxFxLxxxx"],["y' L' U L U F U F'","xxFxUxxxxxxxLFxxxxxxxFLxxxx"],["y' L' U L U L' U' L","xxLFUxxxxxxxxFxxxxxLxxLxxxx"],["y' L' U L U2 F U F'","xxxLUxLxxFxxxFxxxxDFxxLxxxx"],["y' L' U L U2 L' U L","FxxxUxxxxxxxFFxxxxxxDLLxxxx"],["y' L' U2 L U' F U F'","FLxxUxxxxxxxxFxxxxxxDxLxxxx"],["y' L' U2 L U' L' U' L","LxxxUxxxxxxxFFxxxxxxFLLxxxx"],["y' L' U2 L U' L' U L","xxxFUxxxDxxFxFxxxxxLxxLxxxx"],["y' L' U2 L U L' U' L","xxxFUxDxxLxxxFxxxxFLxxLxxxx"],["y' L' U2 L U2 L' U L","FxxxUxxFxxLxxFxxxxxxDxLxxxx"],["y' L' U' L F U' F' L' U' L","xxxxUxDFxLLxxFxxxxFxxxLxxxx"],["y' L' U' L F U2 F' L' U' L","DLxxUxxxxxxxxFxxxxxxLxLxxxx"],["y' F U' F' L' U L U2 L' U' L","xxxxUxxxxxxxLFxDxxxxxFLxFxx"],["y' L' U L F U' F' U2 F U F'","xxxxUxxxxxxxLFxLxxxxxFLxDxx"],["y' L' U2 L F U2 F' U L' U' L","xxxxUxDxxLxxFFxxxxFxxLLxxxx"],["y' F U' F' U L' U2 L U2 L' U L","xxxxUxxxxxxxLFxFxxxxxFLxLxx"],["y' L' U L U' L' U2 L U' L' U L","xxxxUxxxxxxxFFxLxxxxxLLxDxx"],["y' L' U L U L' U' L U2 L' U L","xxxxUxxxxxxxFFxDxxxxxLLxFxx"]]};
+let slot='FR';
+// case picture: top, front and side of the cube; only this pair and the centres are coloured
+function iso(k,left){
+  const C={U:'#ffd500',D:'#fff',F:'#0046ad',R:'#b71234',L:'#ff5800',B:'#009b48',x:'#555'};
+  const at=(o,u,v,i,j)=>[o[0]+u[0]*i+v[0]*j,o[1]+u[1]*i+v[1]*j];
+  const quad=(o,u,v,i,j,f)=>`<path d="M${[[0,0],[1,0],[1,1],[0,1]].map(([a,b])=>at(o,u,v,i+a,j+b).join(' ')).join('L')}Z" fill="${f}" stroke="#111" stroke-width="2"/>`;
+  const faces3=[[[42,2],[13,7],[-13,7]],[[3,23],[13,7],[0,15]],[[42,44],[13,-7],[0,15]]];
+  let h='';for(let i=0;i<27;i++){const [o,u,v]=faces3[i/9|0];h+=quad(o,u,v,i%3,(i%9)/3|0,C[k[i]])}
+  return `<svg width="63" height="66" viewBox="0 0 84 90" ${left?'style="transform:scaleX(-1)"':''}>${h}</svg>`;
+}
+const slotLeft=()=>slot[1]==='L';
+// the side face is listed front-to-back; on a left slot the drawing is flipped, so flip each row back
+const fix=k=>slotLeft()?k.slice(0,9).match(/.{3}/g).map(r=>[...r].reverse().join('')).join('')+k.slice(9,18).match(/.{3}/g).map(r=>[...r].reverse().join('')).join('')+k.slice(18):k;
+const oldAlgo=algoPage,oldCase=casePage;
+algoPage=()=>{
+  if(tab!=='f2l'){oldAlgo();$('page').querySelector('nav').insertAdjacentHTML('beforeend','<button data-go="f2l">F2L</button>');return}
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><nav>${['FL','FR','BL','BR'].map(s=>`<button data-slot="${s}" class="${s===slot?'on':''}">${s}</button>`).join('')}</nav><div class="grid">${F2L[slot].map(([a,k],i)=>`<button class="tile" data-i="${i}"><b>${i+1}</b>${iso(fix(k),slotLeft())}</button>`).join('')}</div>`;
+};
+casePage=i=>{
+  if(tab!=='f2l')return oldCase(i);
+  const [a,k]=F2L[slot][i];cur={i,f2l:true,id:'f2l'+slot+i,alg:a};
+  $('page').innerHTML=`<header><button data-go="f2l">‹</button><h2>${i+1} · ${slot}</h2></header><div class="hero">${iso(fix(k),slotLeft()).replace('width="63" height="66"','width="140" height="150"')}<span><button class="plus" data-do="setup">+</button><br>Setup</span></div><div class="two"><button data-do="demo">Demo</button><button data-do="practice">Practice</button></div><p id="info"></p><h2>Algorithm</h2><button class="wide alg on"><small>recommended</small><br>${a}</button>`;
+};
+const click12=$('page').onclick;
+$('page').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.slot){slot=b.dataset.slot;algoPage()}
+  else if(b.dataset.go==='f2l'){tab='f2l';algoPage()}
+  else click12(e);
+};
+next();show();
 </script>
