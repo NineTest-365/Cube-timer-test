@@ -52,6 +52,8 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 .count{color:#888;font-size:12px;text-align:center;margin:0 0 6px}
 #hints small{display:block;color:#888;font-size:12px}#hints p{font-size:15px;margin:2px 0;text-align:left}#hints i{color:#3ddc97;font-style:normal;margin-right:6px}#step{font:inherit;font-size:14px;color:#eee;background:#0f0f0f;border:1px solid #333;border-radius:10px;padding:6px 14px;margin-top:4px}
 body.practice.timing #box{display:flex;order:2;max-height:36%;overflow-y:auto}
+.sw{margin-left:auto;width:32px;height:18px;border-radius:9px;background:#555;position:relative}.sw::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:7px;background:#fff;transition:left .15s}.sw.on{background:#1ec95c}.sw.on::after{left:16px}
+body.practice #tr{display:none}body.practice #box{max-height:48%;overflow-y:auto;justify-content:safe center}#page h3{font-size:15px;color:#999;margin:14px 0 8px}
 </style>
 <div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
@@ -273,6 +275,7 @@ async function connect(){
         moves++;log.push(m);rec?.moves.push([Math.round(performance.now()-start),m]);analyze(moves);
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
       }else if(state==='scrambling'||state==='drill')track(m);
+      else if(state==='practice'){if(solved()){next();$('time').textContent=''}}
       else if(state==='free'){if(solved())freeDone();else arm()}
     });
     conn.sendCommand({type:'REQUEST_BATTERY'}).catch(()=>{});
@@ -930,11 +933,6 @@ let hints=null,shown=0;
 function paintHints(){
   $('scr').innerHTML=`<div id="hints"><small>White on the bottom</small>${hints.slice(0,shown).map(([h,m])=>`<p><i>${h}</i> ${m}</p>`).join('')}${shown<hints.length?`<button id="step">Show ${hints[shown][0].split(' (')[0].split(' ')[0]}</button>`:''}</div>`;
 }
-new MutationObserver(()=>{
-  if(!db.practice||$('time').className!=='go'||!puzzle)return;
-  $('scr').textContent='Thinking…';
-  setTimeout(()=>{try{hints=plan();shown=0;paintHints()}catch(e){$('scr').textContent='Could not work out this one.'}},30);
-}).observe($('time'),{attributes:true});
 $('box').addEventListener('click',e=>{if(e.target.id==='step'){e.stopPropagation();shown++;paintHints()}},true);
 // practice mode records nothing
 const stop22=stop,analyze22=analyze;
@@ -943,7 +941,7 @@ analyze=n=>{if(!db.practice)analyze22(n)};
 const mode=()=>{document.body.classList.toggle('practice',!!db.practice);$('menu').querySelector('[data-a=mode]').innerHTML=ic(I.algo)+`Practice mode: ${db.practice?'On':'Off'}`};
 $('menu').insertAdjacentHTML('afterbegin','<button data-a="mode"></button>');mode();
 const menu22=$('menu').onclick;
-$('menu').onclick=e=>{if(e.target.dataset.a!=='mode')return menu22(e);db.practice=!db.practice;save();mode();$('menu').hidden=true;if(state!=='running'){next();$('time').textContent='';$('time').className=''}};
+$('menu').onclick=e=>{if(e.target.dataset.a!=='mode')return menu22(e);db.practice=!db.practice;save();mode();if(state!=='running'){next();$('time').textContent='';$('time').className=''}};
 // settings: one Reset page for the timer and for case statistics
 const set22=setPage;
 setPage=()=>{set22();const b=$('page').querySelector('[data-go=wipe]');b.dataset.go='reset';b.querySelector('b').textContent='Reset';b.querySelector('small').textContent='Timer or statistics'};
@@ -960,5 +958,62 @@ $('page').onclick=e=>{
   if(g==='rt'){times=[];show();$('time').textContent=''}else{db.algo={};save()}
   s.textContent='Erased';
 };
+// whole-cube turns that bring a face to where the white cross is solved
+const TO_TOP={U:[],D:[['R',-1],['R',-1]],F:[['R',-1]],B:[['R',1]],R:[['F',1]],L:[['F',-1]]};
+const rotv=(v,f)=>TO_TOP[f].reduce((x,[a,d])=>spinV(x,faces[a][0],d),v);
+const letterAt=v=>Object.keys(faces).find(k=>eq(faces[k][0],v));
+const turnedStickers=f=>stickers.map(t=>({p:rotv(t.p,f),n:rotv(t.n,f),h:rotv(t.h,f)}));
+const bottoms=()=>({yellow:['D'],neutral:['U','D','F','B','R','L']}[db.bottom]||['U']);
+let orient='U';
+const analyze23=analyze,detect23=detect;
+detect=(id,turns)=>detect23(id,turns.map(m=>letterAt(rotv(faces[m[0]][0],orient))+m.slice(1)));
+analyze=n=>{
+  const all=bottoms(),mine=stickers;
+  for(const f of stage?[orient]:all){
+    const view=turnedStickers(f);
+    if(!view.every(t=>t.p[1]<0||eq(t.n,t.h)))continue;
+    orient=f;stickers=view;
+    try{analyze23(n)}finally{stickers=mine}
+    return;
+  }
+};
+const NAMES={U:'white',D:'yellow',F:'green',B:'blue',R:'red',L:'orange'};
+plan=()=>{
+  const flip=v=>[0-v[0],0-v[1],0-v[2]];
+  let best;
+  for(const f of bottoms()){
+    let C=turnedStickers(f).map(t=>({p:flip(t.p),n:flip(t.n),h:flip(t.h)}));
+    for(let k=0;k<4;k++){const m=solveCross(C),score=m.length*100+m.filter(x=>x[0]==='B').length;if(!best||score<best.score)best={score,m,C,f};C=turnY(C)}
+  }
+  const real=s=>Object.keys(faces).find(k=>eq(flip(rotv(faces[k][0],best.f)),s.h));
+  let C=best.C;
+  const front=real(C.find(s=>eq(s.p,Fv.F)));
+  const steps=[['Cross',best.m.join(' ')||'done']];
+  C=run(C,best.m);
+  let open=SLOTS.filter(s=>!pairDone(C,s));
+  while(open.length){
+    const nx=open.map(s=>[s,solvePair(C,s,open)]).sort((a,b)=>a[1].length-b[1].length)[0];
+    steps.push([`F2L ${nx[0][0]}`,nx[1].join(' ')]);C=run(C,nx[1]);open=SLOTS.filter(s=>!pairDone(C,s));
+  }
+  const o=lastLayer(C,'oll');steps.push([`OLL ${o.name||''}`,o.text]);
+  const p=lastLayer(o.C,'pll');steps.push([`PLL ${p.name||''}`,p.text]);
+  steps.hold=`${NAMES[best.f]} on the bottom, ${NAMES[front]} in front`;
+  return steps;
+};
+// practice mode shows every step at once and never runs the timer
+paintHints=()=>{$('scr').innerHTML=`<div id="hints"><small>${hints.hold}</small>${hints.map(([h,m])=>`<p><i>${h}</i> ${m}</p>`).join('')}</div>`};
+new MutationObserver(()=>{if(db.practice&&puzzle&&$('time').className==='go'){state='practice';$('time').className='';$('msg').textContent='';$('scr').textContent='Thinking…';setTimeout(()=>{if(state!=='practice')return;try{hints=plan();paintHints()}catch{$('scr').textContent='Could not work out this one.'}},30)}}).observe($('time'),{attributes:true});
+const go23=go;go=()=>{if(!db.practice)go23()};
+// menu: book icon for algorithms, a switch for practice mode
+$('menu').querySelector('[data-a=algo]').innerHTML=ic('M12 6c-2-2-6-2-9-1v13c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1zM12 6v13')+'Algorithm';
+const paintSwitch=()=>{$('menu').querySelector('[data-a=mode]').innerHTML=ic(I.algo)+`Practice mode<i class="sw${db.practice?' on':''}"></i>`;document.body.classList.toggle('practice',!!db.practice)};
+const menu23=$('menu').onclick;
+$('menu').onclick=e=>{menu23(e);if(e.target.dataset.a==='mode'){$('menu').hidden=false;paintSwitch()}};
+paintSwitch();
+// settings: bottom colour
+const set23=setPage;
+setPage=()=>{set23();const now=db.bottom||'white';$('page').insertAdjacentHTML('beforeend',`<h3>Bottom Color</h3><nav>${['white','yellow','neutral'].map(v=>`<button data-bottom="${v}" class="${v===now?'on':''}">${v==='neutral'?'Color neutral':v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</nav>`)};
+const click23=$('page').onclick;
+$('page').onclick=e=>{const b=e.target.closest('button');if(!b?.dataset.bottom)return click23(e);db.bottom=b.dataset.bottom;save();setPage()};
 next();show();
 </script>
