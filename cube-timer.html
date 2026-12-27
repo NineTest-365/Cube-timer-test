@@ -264,13 +264,14 @@ async function connect(){
       if(state==='replay')quitReplay();
       if(state==='ready')rec={start:stickers.map(t=>[t.p,t.n]),moves:[],gyro:[]};
       pattern=pattern.applyMove(m);turn(m);
+      if(!$('page').hidden)return;
       if(state==='ready')go();
       else if(state==='scrambling')$('time').textContent='';
       if(state==='running'){
         moves++;log.push(m);rec?.moves.push([Math.round(performance.now()-start),m]);analyze(moves);
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
       }else if(state==='scrambling'||state==='drill')track(m);
-      else if(state==='free')arm();
+      else if(state==='free'){if(solved())freeDone();else arm()}
     });
     conn.sendCommand({type:'REQUEST_BATTERY'}).catch(()=>{});
   }catch(err){$('msg').textContent='Could not connect: '+err.message}
@@ -555,6 +556,7 @@ const fix=k=>slotLeft()?k.slice(0,9).match(/.{3}/g).map(r=>[...r].reverse().join
 const oldAlgo=algoPage,oldCase=casePage;
 algoPage=()=>{
   if(tab!=='f2l'){oldAlgo();$('page').querySelector('nav').insertAdjacentHTML('beforeend','<button data-go="f2l">F2L</button>');$('page').querySelector('nav').insertAdjacentHTML('beforeend','');return}
+  slot='FR';
   $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><nav>${['FL','FR','BL','BR'].map(s=>`<button data-slot="${s}" class="${s===slot?'on':''}">${s}</button>`).join('')}</nav><div class="grid">${F2L[slot].map(([a,k],i)=>`<button class="tile" data-i="${i}"><b>${i+1}</b>${iso(fix(k),slotLeft())}</button>`).join('')}</div>`;
 };
 casePage=i=>{
@@ -773,7 +775,7 @@ const list19=algs=>algs.map(forSlot).sort((a,b)=>(a[0]==='y')-(b[0]==='y'));
 // picture: the slot stays at the front right, the side colours turn with the slot
 function bpic(k){
   const order='FRBL',shift={FR:0,BR:1,BL:2,FL:3}[slot];
-  return iso([...k].map(c=>order.includes(c)?order[(order.indexOf(c)+shift)%4]:c).join(''));
+  return iso([...(k.slice(0,16)+'F'+k.slice(17,25)+'R'+k.slice(26))].map(c=>order.includes(c)?order[(order.indexOf(c)+shift)%4]:c).join(''));
 }
 algoPage=()=>{
   if(tab!=='f2l'){
@@ -781,7 +783,7 @@ algoPage=()=>{
     const all=DATA[tab],n=all.filter(d=>(db.algo[tab+d[0]]?.ok||0)>=3).length;
     $('page').querySelector('.grid').insertAdjacentHTML('beforebegin',`<p class="count">${n}/${all.length}</p>`);return;
   }
-  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><nav>${['FR','FL','BL','BR'].map(s=>`<button data-slot="${s}" class="${s===slot?'on':''}">${s}</button>`).join('')}</nav><div class="grid">${BSC.map(([n,,k],i)=>`<button class="tile" data-i="${i}"><b>Bsc ${n}</b>${bpic(k)}</button>`).join('')}</div>`;
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><div class="grid">${BSC.map(([n,,k],i)=>`<button class="tile" data-i="${i}"><b>Bsc ${n}</b>${bpic(k)}</button>`).join('')}</div>`;
 };
 const case19=casePage;
 casePage=i=>{
@@ -799,12 +801,33 @@ $('page').onclick=e=>{
 let idle;
 function arm(){
   clearTimeout(idle);
-  idle=setTimeout(()=>{if(state!=='free')return;state='ready';$('time').textContent='0.00';$('time').className='go';$('msg').textContent='Ready. Tap the time to cancel.'},2000);
+  idle=setTimeout(()=>{if(state!=='free'||!$('page').hidden)return;if(solved())return freeDone();state='ready';$('time').textContent='0.00';$('time').className='go';$('msg').textContent='Ready. Tap the time to cancel.'},2000);
 }
 const tap19=$('time').onclick;
 $('time').onclick=e=>{
   if(puzzle&&state==='ready'){state='free';$('scr').textContent='Free Scramble';$('time').className='';$('msg').textContent='';return}
   if(!puzzle)tap19?.(e);
 };
+// standby in free scramble ends by itself once the cube is solved
+const solved=()=>pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true});
+function freeDone(){
+  clearTimeout(idle);next();$('time').textContent='';$('time').className='';$('msg').textContent='Cube solved. New scramble.';
+}
+// other pages leave the main scramble as it was
+openPage=f=>{$('page').hidden=false;f()};
+let kept=null;
+const keep=()=>{kept||={seq,done,part,wrong:wrong.map(w=>[...w]),state,text:$('scr').textContent}};
+function restore(){
+  if(!kept)return;
+  ({seq,done,part,wrong,state}=kept);
+  if(state==='free'||(state==='ready'&&kept.text==='Free Scramble')){state='free';$('scr').textContent='Free Scramble';$('time').textContent='';$('time').className=''}
+  else{paint();$('time').className=state==='ready'?'go':''}
+  kept=null;
+}
+const drill20=startDrill,end20=quitDrill,play20=play,stopPlay20=quitReplay;
+startDrill=mode=>{keep();drill20(mode);if(!body.contains('drill'))kept=null};
+quitDrill=()=>{end20();restore()};
+play=r=>{keep();play20(r)};
+quitReplay=()=>{stopPlay20();restore()};
 next();show();
 </script>
