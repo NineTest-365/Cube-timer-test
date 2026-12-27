@@ -54,12 +54,14 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 body.practice.timing #box{display:flex;order:2;max-height:36%;overflow-y:auto}
 .sw{margin-left:auto;width:32px;height:18px;border-radius:9px;background:#555;position:relative}.sw::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:7px;background:#fff;transition:left .15s}.sw.on{background:#1ec95c}.sw.on::after{left:16px}
 body.practice #tr{display:none}body.practice #box{max-height:48%;overflow-y:auto;justify-content:safe center}#page h3{font-size:15px;color:#999;margin:14px 0 8px}
+#dnf{position:fixed;right:18px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:5;font:inherit;font-weight:700;color:#e5484d;background:#0f0f0f;border:1px solid #333;border-radius:12px;padding:12px 18px}#dnf[hidden]{display:none}
+body.practice #hints b{display:block;font-size:15px;margin:8px 0 6px;color:#aaa}body.practice #hints p{font-size:26px;font-weight:700;text-align:center;line-height:1.5}
 </style>
 <div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
 <div id="box"><p id="scr"></p><p id="msg"></p></div>
 <div id="cube"><div id="zoom"><div id="c3d"></div></div></div>
-<div id="ctl"><button id="pause">Pause</button><button id="quit">Quit</button></div><div id="tr"><div id="time"></div><button id="replay" aria-label="Replay"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v5h5M5 9a8 8 0 1 1-1 5M10 9v6l5-3z"/></svg></button></div><div id="player"><input id="seek" type="range" min="0" max="1000" aria-label="Progress"><div><button data-k="first">|‹</button><button data-k="prev">‹</button><button data-k="pp" id="pp">❚❚</button><button data-k="next">›</button><button data-k="end">›|</button></div><div><button data-k="speed" id="speed">x1</button><button data-k="gyro" id="gy">Gyro on</button><button data-k="x">Quit</button></div></div><div id="page" hidden></div>
+<button id="dnf" hidden>DNF</button><div id="ctl"><button id="pause">Pause</button><button id="quit">Quit</button></div><div id="tr"><div id="time"></div><button id="replay" aria-label="Replay"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v5h5M5 9a8 8 0 1 1-1 5M10 9v6l5-3z"/></svg></button></div><div id="player"><input id="seek" type="range" min="0" max="1000" aria-label="Progress"><div><button data-k="first">|‹</button><button data-k="prev">‹</button><button data-k="pp" id="pp">❚❚</button><button data-k="next">›</button><button data-k="end">›|</button></div><div><button data-k="speed" id="speed">x1</button><button data-k="gyro" id="gy">Gyro on</button><button data-k="x">Quit</button></div></div><div id="page" hidden></div>
 <div id="stats"></div>
 <div id="panel"><div class="row head"><span><b>TPS</b><b>TIME</b></span><span><b>TPS</b><b>TIME</b></span></div><ol id="list"></ol><button id="trash" aria-label="Clear times"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg></button></div>
 <script>/* smartcube-web-bluetooth
@@ -272,10 +274,10 @@ async function connect(){
       if(state==='ready')go();
       else if(state==='scrambling')$('time').textContent='';
       if(state==='running'){
-        moves++;log.push(m);rec?.moves.push([Math.round(performance.now()-start),m]);analyze(moves);
+        moves++;log.push(m);watch();rec?.moves.push([Math.round(performance.now()-start),m]);analyze(moves);
         if(pattern.experimentalIsSolved({ignorePuzzleOrientation:true,ignoreCenterOrientation:true}))stop();
       }else if(state==='scrambling'||state==='drill')track(m);
-      else if(state==='practice'){if(solved()){next();$('time').textContent=''}}
+      else if(state==='practice'){if(solved()){cur24=null;next();$('time').textContent=''}else stepMove(m)}
       else if(state==='free'){if(solved())freeDone();else arm()}
     });
     conn.sendCommand({type:'REQUEST_BATTERY'}).catch(()=>{});
@@ -1002,7 +1004,6 @@ plan=()=>{
 };
 // practice mode shows every step at once and never runs the timer
 paintHints=()=>{$('scr').innerHTML=`<div id="hints"><small>${hints.hold}</small>${hints.map(([h,m])=>`<p><i>${h}</i> ${m}</p>`).join('')}</div>`};
-new MutationObserver(()=>{if(db.practice&&puzzle&&$('time').className==='go'){state='practice';$('time').className='';$('msg').textContent='';$('scr').textContent='Thinking…';setTimeout(()=>{if(state!=='practice')return;try{hints=plan();paintHints()}catch{$('scr').textContent='Could not work out this one.'}},30)}}).observe($('time'),{attributes:true});
 const go23=go;go=()=>{if(!db.practice)go23()};
 // menu: book icon for algorithms, a switch for practice mode
 $('menu').querySelector('[data-a=algo]').innerHTML=ic('M12 6c-2-2-6-2-9-1v13c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1zM12 6v13')+'Algorithm';
@@ -1015,5 +1016,85 @@ const set23=setPage;
 setPage=()=>{set23();const now=db.bottom||'white';$('page').insertAdjacentHTML('beforeend',`<h3>Bottom Color</h3><nav>${['white','yellow','neutral'].map(v=>`<button data-bottom="${v}" class="${v===now?'on':''}">${v==='neutral'?'Color neutral':v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</nav>`)};
 const click23=$('page').onclick;
 $('page').onclick=e=>{const b=e.target.closest('button');if(!b?.dataset.bottom)return click23(e);db.bottom=b.dataset.bottom;save();setPage()};
+// practice mode: one step at a time, worked out from the cube as it is now
+const zflip=v=>[0-v[0],0-v[1],v[2]];
+let hold=null,cur24=null;
+const handCube=()=>{let C=turnedStickers(hold.f).map(t=>({p:zflip(t.p),n:zflip(t.n),h:zflip(t.h)}));for(let i=0;i<hold.k;i++)C=turnY(C);return C};
+// which real face sits where in the hand
+function faceMap(){
+  const inv={};
+  for(const m of Object.keys(faces)){let v=zflip(rotv(faces[m][0],hold.f));for(let i=0;i<hold.k;i++)v=spinV(v,Fv.U,-1);inv[letterAt(v)]=m}
+  return inv;
+}
+function pickHold(){
+  let best;
+  for(const f of bottoms()){
+    let C=turnedStickers(f).map(t=>({p:zflip(t.p),n:zflip(t.n),h:zflip(t.h)}));
+    for(let k=0;k<4;k++){const m=solveCross(C),score=m.length*100+m.filter(x=>x[0]==='B').length;if(!best||score<best.score)best={score,f,k};C=turnY(C)}
+  }
+  hold=best;
+}
+const TINT={U:'#fff',D:'#ffd500',F:'#2ecc71',B:'#4a8dff',R:'#ff4d6d',L:'#ff8a3d'};
+function makeStep(){
+  const C=handCube(),inv=faceMap(),cross=solveCross(C);
+  let name,text,colours;
+  if(cross.length){name='Cross';text=cross.join(' ');colours=['#fff']}
+  else{
+    const open=SLOTS.filter(s=>!pairDone(C,s));
+    if(open.length){
+      const [slot,path]=open.map(s=>[s,solvePair(C,s,open)]).sort((a,b)=>a[1].length-b[1].length)[0];
+      name='F2L '+(5-open.length);text=path.join(' ');colours=[TINT[inv[slot[1]]],TINT[inv[slot[2]]]];
+    }else{
+      const oriented=C.every(s=>s.p[1]!==1||!eq(s.n,Fv.U)||eq(s.h,Fv.U)),o=lastLayer(C,oriented?'pll':'oll');
+      name=oriented?'PLL':'OLL';text=o.text==='skip'?'':o.text;colours=[oriented?'#fff':'#ffd500'];
+    }
+  }
+  const list=text?convert(text).map(o=>{const h=yl(o.w);return {m:inv[h[0]]+h.slice(1),i:o.i}}):[];
+  cur24={name,text,colours,list,at:0,part:0};
+}
+function paintStep(){
+  const s=cur24,done=s.list[s.at]?.i??99,front=NAMES[faceMap().F],low=NAMES[faceMap().D];
+  $('scr').innerHTML=`<div id="hints"><small>${low} on the bottom, ${front} in front</small><b>${s.name}</b><p>${s.text.split(' ').map((m,i)=>`<span style="color:${s.colours[i%s.colours.length]};opacity:${i<done?.3:1}">${m}</span>`).join(' ')}</p></div>`;
+}
+function stepMove(m){
+  const s=cur24;if(!s)return;
+  const want=s.list[s.at];
+  if(want&&want.m[0]===m[0]){
+    s.part=(s.part+amt(m))%4;
+    if(s.part===amt(want.m)){s.at++;s.part=0}
+    if(s.at<s.list.length){paintStep();return}
+  }
+  makeStep();paintStep();
+}
+function begin(){
+  state='practice';$('time').className='';$('time').textContent='';$('msg').textContent='';$('scr').textContent='Thinking…';
+  setTimeout(()=>{if(state!=='practice')return;try{pickHold();makeStep();paintStep()}catch{$('scr').textContent='Could not work out this one.'}},30);
+}
+new MutationObserver(()=>{if(db.practice&&puzzle&&$('time').className==='go')begin()}).observe($('time'),{attributes:true});
+// DNF appears after two seconds without a turn while timing
+let still;
+function watch(){
+  clearTimeout(still);$('dnf').hidden=true;
+  still=setTimeout(()=>{if(state==='running')$('dnf').hidden=false},2000);
+}
+const go24=go,stop24=stop,quit24=quit;
+go=()=>{go24();if(state==='running')watch()};
+quit=()=>{clearTimeout(still);$('dnf').hidden=true;quit24()};
+$('dnf').onclick=()=>{
+  if(state!=='running')return;
+  quit();times.push({t:(performance.now()-start)/1000,dnf:true});rec=null;show();next();$('time').textContent='DNF';
+};
+const average=n=>{
+  if(times.length<n)return '-';
+  const a=times.slice(-n).map(x=>x.dnf?Infinity:x.t).sort((x,y)=>x-y).slice(1,-1),v=a.reduce((x,y)=>x+y)/a.length;
+  return v===Infinity?'DNF':fmt(v);
+};
+show=()=>{
+  const ok=times.filter(x=>!x.dnf).map(x=>x.t),last=times.filter(x=>!x.h).slice(-10).reverse();
+  $('stats').textContent=`best ${ok.length?fmt(Math.min(...ok)):'-'}   ao5 ${average(5)}   ao12 ${average(12)}`;
+  $('list').innerHTML=Array.from({length:10},(_,i)=>{const s=last[i];return `<li><span>${s?(s.tps?s.tps.toFixed(2):'-'):''}</span><span>${s?(s.dnf?'DNF':fmt(s.t)):''}</span></li>`}).join('');
+  try{localStorage.cubeTimes=JSON.stringify(times)}catch{}
+};
+show();
 next();show();
 </script>
