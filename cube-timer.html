@@ -50,6 +50,8 @@ body{display:flex;flex-direction:column;gap:8px;padding:12px 16px;max-width:480p
 .timing #replay{display:none}#btn{font-size:14px;font-weight:600;gap:8px}#btn .dot{width:7px;height:7px;border-radius:4px;background:#1ec95c}#btn .chev{color:#999;transition:transform .2s}#btn.open .chev{transform:rotate(180deg)}
 #page .reset{display:block;background:none;border:0;color:#e5484d;font-size:14px;margin:10px 0 0;padding:6px 0}
 .count{color:#888;font-size:12px;text-align:center;margin:0 0 6px}
+#hints small{display:block;color:#888;font-size:12px}#hints p{font-size:15px;margin:2px 0;text-align:left}#hints i{color:#3ddc97;font-style:normal;margin-right:6px}#step{font:inherit;font-size:14px;color:#eee;background:#0f0f0f;border:1px solid #333;border-radius:10px;padding:6px 14px;margin-top:4px}
+body.practice.timing #box{display:flex;order:2;max-height:36%;overflow-y:auto}
 </style>
 <div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
@@ -322,7 +324,7 @@ function analyze(moves){
   const top=read(),oriented=top.slice(0,8).every(c=>c==='U');
   const finish=()=>{
     const r=db.algo[stage.id],limit=stage.a.split(' ').reduce((n,m)=>n+(m.includes('2')?2:1),0)+4;
-    const hit=detect(stage.id,log.slice(stage.m0));if(hit)used(stage.id,hit);if(hit||moves-stage.m0<=limit){r.ok++;const t=(performance.now()-stage.t0)/1000;(r.t||=[]).push(t);r.best=r.best?Math.min(r.best,t):t}
+    const hit=detect(stage.id,log.slice(stage.m0));if(hit)used(stage.id,hit);r.row=(hit||moves-stage.m0<=limit)?(r.row||0)+1:0;save();if(hit||moves-stage.m0<=limit){r.ok++;const t=(performance.now()-stage.t0)/1000;(r.t||=[]).push(t);r.best=r.best?Math.min(r.best,t):t}
     stage=null;save();
   };
   const begin=(set,key)=>{
@@ -347,7 +349,7 @@ function pic(k,set){
 let tab='pll',filter='All';
 function algoPage(){
   const tiles=DATA[tab].map(([n,a,k],i)=>{
-    const learned=(db.algo[tab+n]?.ok||0)>=3;
+    const learned=learned(tab+n);
     if(filter==='Learned'&&!learned||filter==='Not learned'&&learned)return '';
     return `<button class="tile" data-i="${i}"><b>${n}</b>${pic(k,tab)}${learned?'<em>✓</em>':''}</button>`;
   }).join('');
@@ -758,6 +760,9 @@ $('page').onclick=e=>{
 // learned / total above the tiles
 const algo19=algoPage;
 const BSC=[[1,["U R U' R'","R' F R F'","y' r' U' R U M'"],"xxxxUFxxFxxDxFxxxxRRxxRxxxx"],[2,["U' F R' F' R2 U' R'","d' r' F r","F R' F' R"],"xxxxUxxRRxFFxFxxxxDxxxRxxxx"],[3,["F' U' F"],"xxxRUxxxFxxDxFxxxxRxxxRxxxx"],[4,["R U R'"],"xFxxUxxxRxxFxFxxxxDxxxRxxxx"],[5,["U' R U R' U2 R U' R'","F2 L' U' L U F2","U' R U R' U' R U2 R'"],"xFxxUxxxFxxDxFxxxxRxxxRxxxx"],[6,["U' r U' R' U R U r'","U F' U' F U2 F' U F","F' U' F U2 F' U F"],"xxxRUxxxRxxFxFxxxxDxxxRxxxx"],[7,["U' R U2 R' U' R U2 R'","U' R U2 R' U2 R U' R'","R U2 R' U2 R U' R'"],"xxxFUxxxFxxDxFxxxxRxxxRxxxx"],[8,["r' U2 R2 U R2 U r","F' U2 F U2 F' U F"],"xRxxUxxxRxxFxFxxxxDxxxRxxxx"],[9,["U' R U' R' U F' U' F","F' U' F U' F' U' F"],"xRxxUxxxFxxDxFxxxxRxxxRxxxx"],[10,["U' R U R' U R U R'","R U' R' U' R U R'"],"xxxFUxxxRxxFxFxxxxDxxxRxxxx"],[11,["U' R U2 R' U F' U' F","R U2 R' U F' U' F"],"xxxxURxxFxxDxFxxxxRFxxRxxxx"],[12,["R U' R' U R U' R' U2 R U' R'","F' U2 F U' R U R'"],"xxxxUxxFRxRFxFxxxxDxxxRxxxx"],[13,["y' U R' U R U' R' U' R","F' U F U' F' U' F"],"xxxxUxxRFxFDxFxxxxRxxxRxxxx"],[14,["U' R U' R' U R U R'","R U' R' U R U R'"],"xxxxUFxxRxxFxFxxxxDRxxRxxxx"],[15,["M U r U' r' U' M'","F' U F U2 R U R'"],"xxxxUxxFFxRDxFxxxxRxxxRxxxx"],[16,["R U' R' U2 F' U' F"],"xxxxURxxRxxFxFxxxxDFxxRxxxx"],[17,["R U2 R' U' R U R'"],"xxxxUFxxDxxRxFxxxxFRxxRxxxx"],[18,["y' R' U2 R U R' U' R","F' U2 F U F' U' F"],"xxxxUxxRDxFRxFxxxxFxxxRxxxx"],[19,["U R U2 R' U R U' R'","R U2 R' U R U' R'"],"xFxxUxxxDxxRxFxxxxFxxxRxxxx"],[20,["y' U' R' U2 R U' R' U R","F' U2 F U' F' U F"],"xxxRUxxxDxxRxFxxxxFxxxRxxxx"],[21,["U2 R U R' U R U' R'","F' U' F R U R'"],"xxxFUxxxDxxRxFxxxxFxxxRxxxx"],[22,["F' L' U2 L F","R U R' F' U' F"],"xRxxUxxxDxxRxFxxxxFxxxRxxxx"],[23,["U R U' R' U' R U' R' U R U' R'","R U R' F' U F R U R'"],"xxxxUxxFDxRRxFxxxxFxxxRxxxx"],[24,["F U R U' R' F' R U' R'","R U R' F' U2 F R U R'"],"xxxxURxxDxxRxFxxxxFFxxRxxxx"],[25,["R' F' R U R U' R' F","F' U F U R U' R'"],"xxxxUFxxxxxxxFxxxFxRxxRxRxx"],[26,["U R U' R' U' F' U F","R U R' U' F' U' F"],"xxxxUxxRxxFxxFxxxFxxxxRxRxx"],[27,["R U' R' U R U' R'","F' U2 F R U2 R'"],"xxxxUFxxxxxxxFxxxDxRxxRxFxx"],[28,["R U R' U' F R' F' R","R U2 R' F' U2 F"],"xxxxUxxRxxFxxFxxxRxxxxRxDxx"],[29,["R' F R F' U R U' R'","R U' R' F' U' F"],"xxxxUxxRxxFxxFxxxDxxxxRxFxx"],[30,["R U R' U' R U R'","F' U F R U R'"],"xxxxUFxxxxxxxFxxxRxRxxRxDxx"],[31,["U' R' F R F' R U' R'","F' U2 F R U R'"],"xxxxUxxxDxxRxFRxxxFxxFRxxxx"],[32,["U R U' R' U R U' R' U R U' R'","R U2 R' F' U2 F U' R U R'"],"xxxxUxxxDxxRxFFxxxFxxRRxxxx"],[33,["U' R U' R' U2 R U' R'","R U' R' U2 R U' R'"],"xxxxUxxxFxxDxFFxxxRxxRRxxxx"],[34,["U R U R' U2 R U R'","R U2 R' U R U R'"],"xxxxUxxxRxxFxFFxxxDxxRRxxxx"],[35,["U' R U R' U F' U' F","R U' R' U' F' U' F"],"xxxxUxxxFxxDxFRxxxRxxFRxxxx"],[36,["U F' U' F U' R U R'","F' U' F U R U' R'"],"xxxxUxxxRxxFxFRxxxDxxFRxxxx"],[37,["R2 U2 F R2 F' U2 R' U R'","F' U F U' R U2 R' U2 R U' R'"],"xxxxUxxxxxxxxFRxxFxxxFRxRxx"],[38,["R U' R' U' R U R' U2 R U' R'"],"xxxxUxxxxxxxxFFxxDxxxRRxFxx"],[39,["R U' R' U R U2 R' U R U' R'"],"xxxxUxxxxxxxxFFxxRxxxRRxDxx"],[40,["r U' r' U2 r U r' R U R'","F' U F R U' R' U2 R U R'"],"xxxxUxxxxxxxxFRxxDxxxFRxFxx"],[41,["R U' R' r U' r' U2 r U r'","R U' R' F' U F U2 F' U' F"],"xxxxUxxxxxxxxFRxxRxxxFRxDxx"]];
+const ADV=[["1",["L' U' L U R U' R'","M F' M'","L' R U' R' L"],"xxxxUxxFxxRxxFxFxxxxxxRxxxx"],["1a",["F' L F M F' l'"],"xxxRUxxxxxxxxFxFxxxxxxRxxxx"],["2",["L U' L' U' R U' R'","L U' L' R U2 R'"],"xxxFUxxxxxxxxFxxxxxxxxRxxxx"],["2a",["L' B L B' R U2 R'"],"xRxxUxxxxxxxxFxxxxxxxxRxxxx"],["3",["B U' B' U R' F R F'"],"xFxxUxxxxxxxxFxxxxxxxxRxxxD"],["3a",["B' R B R' U2 R U' R'"],"xxxxURxxxxxxxFxxxxxFxxRxxxD"],["4",["F U F' U2 l F l'"],"xxxxUxxFxxRxxFxDxxxxxxRxxxx"],["4a",["U F U F2 U2 F"],"xxxxUxxRxxFxxFxDxxxxxxRxxxx"],["5",["L U L' U R U R'"],"xxxFUxxxxxxxxFxxxxxxxxRxxxx"],["5a",["U L U L' b' R b"],"xxxRUxxxxxxxxFxxxxxxxxRxxxx"],["6",["B U B' R U R'"],"xFxxUxxxxxxxxFxxxxxxxxRxxxR"],["6a",["U B U B' U' F' U F"],"xRxxUxxxxxxxxFxxxxxxxxRxxxR"],["7",["U' F' L F L' U' l F l'"],"xxxxUxxFxxRxxFxRxxxxxxRxxxx"],["8",["U' L' B L B' U2 R U R'"],"xxxFUxxxxxxxxFxxxxxxxxRxxxx"]];
+let level2='Bsc';
+const cases=()=>level2==='Adv'?ADV:BSC;
 const ROT={FR:'',BR:'y',BL:'y2',FL:"y'"},TURN={'':0,y:1,y2:2,"y'":3};
 // the same algorithm for another slot: add the slot's cube turn to any turn the algorithm starts with
 function forSlot(a){
@@ -780,22 +785,22 @@ function bpic(k){
 algoPage=()=>{
   if(tab!=='f2l'){
     algo19();
-    const all=DATA[tab],n=all.filter(d=>(db.algo[tab+d[0]]?.ok||0)>=3).length;
+    const all=DATA[tab],n=all.filter(d=>learned(tab+d[0])).length;
     $('page').querySelector('.grid').insertAdjacentHTML('beforebegin',`<p class="count">${n}/${all.length}</p>`);return;
   }
-  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><div class="grid">${BSC.map(([n,,k],i)=>`<button class="tile" data-i="${i}"><b>Bsc ${n}</b>${bpic(k)}</button>`).join('')}</div>`;
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2></header><nav>${['pll','oll','f2l'].map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${t.toUpperCase()}</button>`).join('')}</nav><nav>${[['Bsc','Basic'],['Adv','Advanced']].map(([v,t])=>`<button data-level="${v}" class="${v===level2?'on':''}">${t}</button>`).join('')}</nav><div class="grid">${cases().map(([n,,k],i)=>`<button class="tile" data-i="${i}"><b>${level2} ${n}</b>${bpic(k)}</button>`).join('')}</div>`;
 };
 const case19=casePage;
 casePage=i=>{
   if(tab!=='f2l')return case19(i);
-  const [n,algs,k]=BSC[i],list=list19(algs),id='f2l'+slot+n;
+  const [n,algs,k]=cases()[i],list=list19(algs),id='f2l'+slot+level2+n;
   cur={i,f2l:true,id,alg:list.includes(db.alg[id])?db.alg[id]:list[0]};
-  $('page').innerHTML=`<header><button data-go="f2l">‹</button><h2>Bsc ${n}</h2></header><div class="hero">${bpic(k).replace('width="63" height="66"','width="140" height="150"')}<span><button class="plus" data-do="setup">+</button><br>Setup</span></div><nav>${['FR','FL','BL','BR'].map(s=>`<button data-face="${s}" class="${s===slot?'on':''}">${s}</button>`).join('')}</nav><div class="two"><button data-do="demo">Demo</button><button data-do="practice">Practice</button></div><p id="info"></p><h2>Algorithm</h2>`+list.map((a,j)=>`<button class="wide alg ${a===cur.alg?'on':''}" data-alg="${a}">${j?'':'<small>recommended</small><br>'}${a}</button>`).join('');
+  $('page').innerHTML=`<header><button data-go="f2l">‹</button><h2>${level2} ${n}</h2></header><div class="hero">${bpic(k).replace('width="63" height="66"','width="140" height="150"')}<span><button class="plus" data-do="setup">+</button><br>Setup</span></div><nav>${['FR','FL','BL','BR'].map(s=>`<button data-face="${s}" class="${s===slot?'on':''}">${s}</button>`).join('')}</nav><div class="two"><button data-do="demo">Demo</button><button data-do="practice">Practice</button></div><p id="info"></p><h2>Algorithm</h2>`+list.map((a,j)=>`<button class="wide alg ${a===cur.alg?'on':''}" data-alg="${a}">${j?'':'<small>recommended</small><br>'}${a}</button>`).join('');
 };
 const click19=$('page').onclick;
 $('page').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.face){slot=b.dataset.face;casePage(cur.i)}else click19(e);
+  if(b.dataset.level){level2=b.dataset.level;algoPage()}else if(b.dataset.face){slot=b.dataset.face;casePage(cur.i)}else click19(e);
 };
 // free scramble: two seconds without a turn makes the timer ready
 let idle;
@@ -829,5 +834,131 @@ startDrill=mode=>{keep();drill20(mode);if(!body.contains('drill'))kept=null};
 quitDrill=()=>{end20();restore()};
 play=r=>{keep();play20(r)};
 quitReplay=()=>{stopPlay20();restore()};
+const learned=id=>{const r=db.algo[id]||{};return id.startsWith('oll')?(r.row||0)>=2:(r.ok||0)>=3};
+// virtual cube in the solving hold: white on the bottom
+const Fv={U:[0,1,0],D:[0,-1,0],R:[1,0,0],L:[-1,0,0],F:[0,0,1],B:[0,0,-1]};
+const eq=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+const spun=(v,m)=>spinV(v,Fv[m[0]],m[1]==="'"?1:-1);
+function mv(v,m){const n=Fv[m[0]];let x=v;for(let i=0;i<(m[1]==='2'?2:1);i++)x=spun(x,m);return x}
+const move1=(C,m)=>C.map(s=>dot(s.p,Fv[m[0]])===1?{p:mv(s.p,m),n:mv(s.n,m),h:s.h}:s);
+const run=(C,ms)=>ms.reduce(move1,C);
+const turnY=C=>C.map(s=>({p:spinV(s.p,Fv.U,-1),n:spinV(s.n,Fv.U,-1),h:spinV(s.h,Fv.U,-1)}));
+const ALL=['U','D','R','L','F','B'].flatMap(f=>[f,f+"'",f+'2']);
+// the 24 places a sticker of an edge or corner can be, and where each move sends it
+function places(size){
+  const list=[];
+  for(const n of Object.values(Fv))for(const x of[-1,0,1])for(const y of[-1,0,1])for(const z of[-1,0,1])
+    if(dot([x,y,z],n)===1&&Math.abs(x)+Math.abs(y)+Math.abs(z)===size)list.push({p:[x,y,z],n});
+  const find=(p,n)=>list.findIndex(s=>eq(s.p,p)&&eq(s.n,n));
+  const table={};for(const m of ALL)table[m]=list.map((s,i)=>dot(s.p,Fv[m[0]])===1?find(mv(s.p,m),mv(s.n,m)):i);
+  return {list,find,table};
+}
+const E2=places(2),C3=places(3);
+let dist;
+const EDGES=['F','R','B','L'].map(f=>({home:E2.find(Fv[f].map((v,i)=>v+Fv.D[i]),Fv.D),f}));
+const code=a=>a.reduce((n,v)=>n*24+v,0);
+function solveCross(C){
+  if(!dist){
+    dist=new Int8Array(331776).fill(-1);let front=[EDGES.map(e=>e.home)];dist[code(front[0])]=0;
+    for(let d=1;front.length;d++){const nx=[];for(const s of front)for(const m of ALL){const t=s.map(i=>E2.table[m][i]),k=code(t);if(dist[k]<0){dist[k]=d;nx.push(t)}}front=nx}
+  }
+  let s=EDGES.map(e=>{const t=C.find(t=>eq(t.h,Fv.D)&&t.p.reduce((n,v)=>n+Math.abs(v),0)===2&&C.some(o=>eq(o.p,t.p)&&eq(o.h,Fv[e.f])));return E2.find(t.p,t.n)});
+  const out=[];
+  while(dist[code(s)]>0){const m=ALL.find(m=>dist[code(s.map(i=>E2.table[m][i]))]===dist[code(s)]-1);out.push(m);s=s.map(i=>E2.table[m][i])}
+  return out;
+}
+const SLOTS=[['FR','F','R'],['FL','L','F'],['BL','B','L'],['BR','R','B']];
+const TRIG=["R U R'","R U' R'","R U2 R'","F' U F","F' U' F","F' U2 F"];
+const rename=(a,k)=>a.split(' ').map(m=>{let f=m[0];for(let i=0;i<k;i++)f={R:'B',B:'L',L:'F',F:'R'}[f]||f;return f+m.slice(1)}).join(' ');
+const slotPieces=(a,b)=>[[0,1,2].map(i=>Fv[a][i]+Fv[b][i]+Fv.D[i]),[0,1,2].map(i=>Fv[a][i]+Fv[b][i])];
+const pairDone=(C,[,a,b])=>{const [c,e]=slotPieces(a,b);return C.every(s=>!(eq(s.p,c)||eq(s.p,e))||eq(s.n,s.h))};
+function solvePair(C,slot,open){
+  const [cp,ep]=slotPieces(slot[1],slot[2]);
+  // where the corner's white sticker and the edge's sticker are now
+  const owner=(colours,size,colour)=>{const t=C.find(t=>eq(t.h,Fv[colour])&&t.p.reduce((n,v)=>n+Math.abs(v),0)===size&&colours.every(c=>C.some(o=>eq(o.p,t.p)&&eq(o.h,Fv[c]))));return t};
+  const c=owner([slot[1],slot[2]],3,'D'),e=owner([slot[2]],2,slot[1]);
+  const gens=['U',"U'",'U2',...open.flatMap(s=>TRIG.map(a=>rename(a,{FR:0,BR:1,BL:2,FL:3}[s[0]])))].map(a=>a.split(' '));
+  const goalC=C3.find(cp,Fv.D),goalE=E2.find(ep,Fv[slot[1]]);
+  const best={},q=[[0,C3.find(c.p,c.n),E2.find(e.p,e.n),[]]];
+  while(q.length){
+    q.sort((x,y)=>x[0]-y[0]);const [n,ci,ei,path]=q.shift();
+    if(ci===goalC&&ei===goalE)return path;
+    if(best[ci*24+ei]<n)continue;
+    for(const g of gens){
+      let x=ci,y=ei;for(const m of g){x=C3.table[m][x];y=E2.table[m][y]}
+      const nn=n+g.length,k=x*24+y;if(!(best[k]<=nn)){best[k]=nn;q.push([nn,x,y,[...path,...g]])}
+    }
+  }
+}
+// last layer: your starred algorithm (or the recommended one) with the right top turn
+function lastLayer(C,set){
+  const isTop=s=>s.p[1]===1;
+  if(set==='oll'&&C.every(s=>!isTop(s)||!eq(s.n,Fv.U)||eq(s.h,Fv.U)))return {text:'skip',C};
+  if(set==='pll')for(const u of['','U','U2',"U'"]){const t=u?run(C,[u]):C;if(t.every(s=>eq(s.n,s.h)))return {text:u||'skip',C:t}}
+  for(const [name,first] of DATA[set]){
+    const id=set+name,own=db.algo[id]?.star||db.alg[id]||first;
+    for(const y of['','y ',"y' ",'y2 '])for(const u of['','U ','U2 ',"U' "]){
+      let t=run(C,convert(u+y+own).map(o=>yl(o.w)));
+      const lower=t.every(s=>s.p[1]===1||eq(s.n,s.h));if(!lower)continue;
+      if(set==='oll'){if(t.every(s=>!eq(s.n,Fv.U)||eq(s.h,Fv.U)))return {name,text:(u+y+own).trim(),C:t}}
+      else for(const end of['','U','U2',"U'"]){const d=end?run(t,[end]):t;if(d.every(s=>eq(s.n,s.h)))return {name,text:(u+y+own+' '+end).trim(),C:d}}
+    }
+  }
+  return {text:'not found',C};
+}
+function plan(){
+  const flip=v=>[0-v[0],0-v[1],v[2]];
+  let C=stickers.map(t=>({p:flip(t.p),n:flip(t.n),h:flip(t.h)})),best;
+  // try all four fronts and keep the cross with the fewest back turns
+  let turned=C;
+  for(let k=0;k<4;k++){const m=solveCross(turned),score=m.filter(x=>x[0]==='B').length;if(!best||score<best.score)best={score,m,C:turned};turned=turnY(turned)}
+  C=best.C;
+  const colour={F:'green',B:'blue',R:'orange',L:'red'};
+  const front=Object.keys(colour).find(f=>{const want=flip(faces[f][0]);return C.some(s=>eq(s.p,Fv.F)&&eq(s.h,want))});
+  const steps=[[`Cross (${colour[front]} front)`,best.m.join(' ')||'done']];
+  C=run(C,best.m);
+  let open=SLOTS.filter(s=>!pairDone(C,s));
+  while(open.length){
+    const next=open.map(s=>[s,solvePair(C,s,open)]).sort((a,b)=>a[1].length-b[1].length)[0];
+    steps.push([`F2L ${next[0][0]}`,next[1].join(' ')]);C=run(C,next[1]);open=SLOTS.filter(s=>!pairDone(C,s));
+  }
+  const o=lastLayer(C,'oll');steps.push([`OLL ${o.name||''}`,o.text]);
+  const p=lastLayer(o.C,'pll');steps.push([`PLL ${p.name||''}`,p.text]);
+  return steps;
+}
+let hints=null,shown=0;
+function paintHints(){
+  $('scr').innerHTML=`<div id="hints"><small>White on the bottom</small>${hints.slice(0,shown).map(([h,m])=>`<p><i>${h}</i> ${m}</p>`).join('')}${shown<hints.length?`<button id="step">Show ${hints[shown][0].split(' (')[0].split(' ')[0]}</button>`:''}</div>`;
+}
+new MutationObserver(()=>{
+  if(!db.practice||$('time').className!=='go'||!puzzle)return;
+  $('scr').textContent='Thinking…';
+  setTimeout(()=>{try{hints=plan();shown=0;paintHints()}catch(e){$('scr').textContent='Could not work out this one.'}},30);
+}).observe($('time'),{attributes:true});
+$('box').addEventListener('click',e=>{if(e.target.id==='step'){e.stopPropagation();shown++;paintHints()}},true);
+// practice mode records nothing
+const stop22=stop,analyze22=analyze;
+stop=()=>{if(!db.practice)return stop22();quit();rec=null;next();$('time').textContent='';$('msg').textContent='Practice solve, not saved.'};
+analyze=n=>{if(!db.practice)analyze22(n)};
+const mode=()=>{document.body.classList.toggle('practice',!!db.practice);$('menu').querySelector('[data-a=mode]').innerHTML=ic(I.algo)+`Practice mode: ${db.practice?'On':'Off'}`};
+$('menu').insertAdjacentHTML('afterbegin','<button data-a="mode"></button>');mode();
+const menu22=$('menu').onclick;
+$('menu').onclick=e=>{if(e.target.dataset.a!=='mode')return menu22(e);db.practice=!db.practice;save();mode();$('menu').hidden=true;if(state!=='running'){next();$('time').textContent='';$('time').className=''}};
+// settings: one Reset page for the timer and for case statistics
+const set22=setPage;
+setPage=()=>{set22();const b=$('page').querySelector('[data-go=wipe]');b.dataset.go='reset';b.querySelector('b').textContent='Reset';b.querySelector('small').textContent='Timer or statistics'};
+function resetPage(){$('page').innerHTML=`<header><button data-go="settings">‹</button><h2>Reset</h2></header>${row('rt','del','Reset Timer','Times, best, ao5, ao12')}${row('rs','del','Reset Statistics','Case stats, learned and stars')}`}
+let armed22='',at22=0;
+const click22=$('page').onclick;
+$('page').onclick=e=>{
+  const b=e.target.closest('button'),g=b?.dataset.go;
+  if(g==='reset')return resetPage();
+  if(g!=='rt'&&g!=='rs')return click22(e);
+  const s=b.querySelector('small');
+  if(armed22!==g||Date.now()-at22>3000){armed22=g;at22=Date.now();s.textContent='Tap again to erase';return}
+  armed22='';
+  if(g==='rt'){times=[];show();$('time').textContent=''}else{db.algo={};save()}
+  s.textContent='Erased';
+};
 next();show();
 </script>
