@@ -58,6 +58,7 @@ body.practice #tr{display:none}body.practice #box{max-height:48%;overflow-y:auto
 body.practice #hints b{display:block;font-size:15px;margin:8px 0 6px;color:#aaa}body.practice #hints p{font-size:26px;font-weight:700;text-align:center;line-height:1.5}
 #dnf{background:none;border:0;padding:12px}#cross{display:block;width:100%}body.practice #hints .undo{font-size:18px;color:#e5484d}
 .lesson{text-align:left;margin:10px 4px;color:#ccc;line-height:1.5}
+#page header h2{font-size:18px}#page header button,#page header select{padding:8px}
 </style>
 <div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
@@ -356,9 +357,9 @@ function pic(k,set){
 let tab='pll',filter='All';
 function algoPage(){
   const tiles=DATA[tab].map(([n,a,k],i)=>{
-    const learned=learned(tab+n);
-    if(filter==='Learned'&&!learned||filter==='Not learned'&&learned)return '';
-    return `<button class="tile" data-i="${i}"><b>${n}</b>${pic(k,tab)}${learned?'<em>✓</em>':''}</button>`;
+    const got=learned(tab+n);
+    if(filter==='Learned'&&!got||filter==='Not learned'&&got)return '';
+    return `<button class="tile" data-i="${i}"><b>${n}</b>${pic(k,tab)}${got?'<em>✓</em>':''}</button>`;
   }).join('');
   $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2><select id="filter">${['All','Learned','Not learned'].map(o=>`<option${o===filter?' selected':''}>${o}</option>`).join('')}</select></header>
 <nav><button data-go="pll" class="${tab==='pll'?'on':''}">PLL</button><button data-go="oll" class="${tab==='oll'?'on':''}">OLL</button></nav><p id="info"></p><div class="grid">${tiles||'<p>None yet.</p>'}</div>`;
@@ -416,7 +417,7 @@ function convert(alg){
   const inv=m=>m==="'"?'':m==='2'?'2':"'";
   alg.split(' ').forEach((t,i)=>{
     const c=t[0],m=t.slice(1);
-    if(c==='x')rot('R',m);else if(c==='z')rot('F',m);else if(c==='S'){face('F',inv(m),i);face('B',m,i);rot('F',m)}else if(c==='b'){face('F',m,i);rot('B',m)}else if(c==='d'){face('U',m,i);rot('D',m)}else if(c==='y')rot('U',m);
+    if(c==='x')rot('R',m);else if(c==='z')rot('F',m);else if(c==='S'){face('F',inv(m),i);face('B',m,i);rot('F',m)}else if(c==='E'){face('U',m,i);face('D',inv(m),i);rot('D',m)}else if(c==='b'){face('F',m,i);rot('B',m)}else if(c==='d'){face('U',m,i);rot('D',m)}else if(c==='y')rot('U',m);
     else if(c==='r'){face('L',m,i);rot('R',m)}
     else if(c==='l'){face('R',m,i);rot('L',m)}
     else if(c==='f'){face('B',m,i);rot('F',m)}
@@ -1334,6 +1335,135 @@ reached=s=>{
     while(s.seen<s.list.length&&s.list[s.seen].i===i)s.seen++;
   }
   return !half(s)&&baseReached(s);
+};
+const CMLL=`O1=R U R' F' R U R' U' R' F R2 U' R'
+O2=F R U' R' U' R U R' F' R U R' U' R' F R F'
+H1=R U2 R' U' R U R' U' R U' R'
+H2=F R U R' U' R U R' U' R U R' U' F'
+H3=R U2 R2 F R F' U2 R' F R F'
+H4=r U' r2 D' r U' r' D r2 U r'
+Pi1=F R U R' U' R U R' U' F'
+Pi2=F R' F' R U2 R U' R' U R U2 R'
+Pi3=R' F R U F U' R U R' U' F'
+Pi4=R U2 R' U' R U R' U2 R' F R F'
+Pi5=r U' r2 D' r U r' D r2 U r'
+Pi6=R' U' R' F R F' R U' R' U2 R
+U1=R2 D R' U2 R D' R' U2 R'
+U2=R2 D' R U2 R' D R U2 R
+U3=R2 F U' F U F2 R2 U' R' F R
+U4=F R2 D R' U R D' R2 U' F'
+U5=r U' r' U r' D' r U' r' D r
+U6=F R U R' U' F'
+T1=R U R' U' R' F R F'
+T2=L' U' L U L F' L' F
+T3=F R' F R2 U' R' U' R U R' F2
+T4=r' U r U2 R2 F R F' R
+T5=r' D' r U r' D r U' r U r'
+T6=r2 D' r U r' D r2 U' r' U' r
+L1=F R U' R' U' R U R' F'
+L2=F R' F' R U R U' R'
+L3=R U2 R' U' R U R' U' R U R' U' R U' R'
+L4=R U2 R D R' U2 R D' R2
+L5=R' U' R U R' F' R U R' U' R' F R2
+L6=R' U2 R' D' R U2 R' D R2
+S1=R U R' U R U2 R'
+S2=L' U2 L U2 L F' L' F
+S3=F R' F' R U2 R U2 R'
+S4=R' U' R U' R2 F' R U R U' R' F U2 R
+S5=R U R' U R' F R F' R U2 R'
+S6=R U' L' U R' U' L
+AS1=R' U' R U' R' U2 R
+AS2=R2 D R' U R D' R' U R' U' R U' R'
+AS3=F' L F L' U2 L' U2 L
+AS4=R U2 R' U2 R' F R F'
+AS5=L' U R U' L U R'
+AS6=R' U' R U' R' U R' F R F' U R`.split('\n').map(l=>l.split('='));
+const LSE15=[['D-Line',"M' U M' U' M U M"],['1+1 Front',"M U' M' U' M'"],['1+1 Back',"M' U' M U' M'"],['V',"M' U' M' U' M'"],['U-Line',"M' U M U' M' U' M'"],
+  ['V + D-Line',"M2 U' M' U M'"],['(U+D)-Line',"M'"],['F Arrow',"M' U M'"],['B Arrow',"M U' M'"],['Cross',"M2 U' M'"],['6 Flip',"M' U' M' U M U' M' U' M'"],
+  ['3-Cycle CW',"U2 M' U2 M"],['3-Cycle CCW',"M' U2 M U2"],['H Perm',"M2 U2 M2 U2"],['Dots',"M' E2 M E2"]];
+T.E=['D',[0]];
+const turnsOf=a=>convert(a).map(o=>yl(o.w));
+const tiltL=(C,m)=>{for(let i=0;i<m;i++)C=C.map(s=>({p:spinV(s.p,Fv.L,-1),n:spinV(s.n,Fv.L,-1),h:s.h}));return C};
+const corner=s=>size(s.p)===3,low=C=>C.every(s=>!corner(s)||s.p[1]===1||eq(s.n,s.h));
+const settle=C=>[0,1,2,3].map(m=>tiltL(C,m)).find(low);
+const ckey=C=>C.filter(s=>corner(s)&&s.p[1]===1).map(s=>s.p.join('')+s.n.join('')+s.h.join('')).sort().join();
+const canon=C=>{const all=[];for(const u of['','U','U2',"U'"]){let V=u?run(C,[u]):C;for(let k=0;k<4;k++){all.push(ckey(V));V=V.map(s=>({p:s.p,n:s.n,h:corner(s)&&s.p[1]===1?spinV(s.h,Fv.U,-1):s.h}))}}return all.sort()[0]};
+const INV={'':'',U:"U'",U2:'U2',"U'":'U'};
+let table;
+cmllTable=()=>{
+  if(table)return table;
+  const cases=[],best=new Map,ids=new Map,bad=[];
+  for(const [name,alg] of CMLL){
+    const back=inverseTurns(turnsOf(alg)),S=settle(run(solvedCube(),back));
+    if(!S){bad.push(name);continue}
+    const c={name,alg,C:S};cases.push(c);ids.set(canon(S),c);
+    for(const u of['','U','U2',"U'"])for(const v of['','U','U2',"U'"]){
+      let V=settle(run(v?run(solvedCube(),[v]):solvedCube(),back));if(u)V=run(V,[INV[u]]);
+      const path=[u,alg,INV[v]].filter(Boolean),n=path.join(' ').split(' ').length,k=ckey(V),old=best.get(k);
+      if(!old||n<old.n)best.set(k,{n,path});
+    }
+  }
+  for(const u of['','U','U2',"U'"])best.set(ckey(u?run(solvedCube(),[u]):solvedCube()),{n:u?1:0,path:u?[INV[u]]:[]});
+  return table={key:ckey,best,cases,ids,bad};
+};
+// CMLL statistics from normal solves
+let cs=null;
+const blocksDone=C=>BLOCKS.every(([,w])=>w.every(x=>has(C,x)));
+const cornersDone=C=>['','U','U2',"U'"].some(u=>(u?run(C,[u]):C).every(s=>!corner(s)||eq(s.n,s.h)));
+function viewAt(f,k,m){let C=tiltL(flipHand(turnedStickers(f)),0);for(let i=0;i<k;i++)C=turnY(C);return tiltL(C,m)}
+function watchCmll(n){
+  if(n===1)cs=null;
+  if(cs?.done)return;
+  for(const f of cs?[cs.f]:bottoms())for(let k=0;k<4;k++){
+    if(cs&&k!==cs.k)continue;
+    for(let m=0;m<4;m++){
+      const C=viewAt(f,k,m);if(!blocksDone(C))continue;
+      if(!cs){
+        if(cornersDone(C))return;
+        const c=cmllTable().ids.get(canon(C));if(!c)return;
+        const id='cmll'+c.name;(db.algo[id]||={seen:0,ok:0,best:0}).seen++;cs={id,c,f,k,m0:n,t0:performance.now()};save();
+      }else if(cornersDone(C)){
+        const r=db.algo[cs.id],hit=shape(log.slice(cs.m0))===shape(convert(cs.c.alg).map(o=>o.w)),good=hit||n-cs.m0<=turnsOf(cs.c.alg).length+4;
+        r.row=good?(r.row||0)+1:0;
+        if(good){r.ok++;const t=(performance.now()-cs.t0)/1000;(r.t||=[]).push(t);r.best=r.best?Math.min(r.best,t):t;used(cs.id,cs.c.alg)}
+        cs.done=true;save();
+      }
+      return;
+    }
+  }
+}
+const an28=analyze,learned28=learned;
+analyze=n=>{if(!roux())return an28(n);if(!db.practice)watchCmll(n)};
+const known=id=>id.startsWith('cmll')?(db.algo[id]?.row||0)>=2:learned28(id);
+// LSE pictures: top and bottom, pink marks an edge that still needs flipping
+const lmove=(C,m)=>{
+  if(m[0]==='U')return move1(C,m);
+  const axis=Fv[m[0]==='M'?'L':'D'],i=m[0]==='M'?0:1;
+  return C.map(s=>{if(s.p[i]!==0)return s;const q=v=>{for(let k=0;k<(m[1]==='2'?2:1);k++)v=spinV(v,axis,m[1]==="'"?1:-1);return v};return {p:q(s.p),n:q(s.n),h:s.h}});
+};
+function lpic(alg,real){
+  const C=alg.split(' ').reverse().map(m=>m[1]==='2'?m:m[1]?m[0]:m+"'").reduce(lmove,solvedCube());
+  const col={U:'#ffd500',D:'#fff',F:'#0046ad',R:'#b71234',B:'#009b48',L:'#ff5800'};
+  let h='<svg width="84" height="42" viewBox="0 0 126 62">';
+  [1,-1].forEach((y,j)=>{for(const x of[-1,0,1])for(const z of[-1,0,1]){
+    const s=C.find(s=>eq(s.p,[x,y,z])&&eq(s.n,[0,y,0])),mid=x===0||(y===1&&z===0),ud=s.h[1]!==0;
+    const f=real?col[letterAt(s.h)]:!mid||size(s.p)===1?'#555':ud?'#ffd500':'#e0409f';
+    h+=`<rect x="${j*66+(x+1)*20}" y="${((y===1?z:-z)+1)*20}" width="18" height="18" rx="3" fill="${f}"/>`;
+  }});
+  return h+'</svg>';
+}
+const algo28=algoPage,case28=casePage,listOf=()=>tab==='cmll'?cmllTable().cases.map(c=>[c.name,c.alg,cpic(c.C)]):LSE15.map(([n,a],i)=>[n,a,lpic(a,i>10)]);
+algoPage=()=>{
+  if(!roux()||(tab!=='cmll'&&tab!=='lse'))return algo28();
+  const list=listOf(),got=n=>known('cmll'+n),cm=tab==='cmll';
+  const tiles=list.map(([n,,p],i)=>{if(cm&&(filter==='Learned'&&!got(n)||filter==='Not learned'&&got(n)))return '';return `<button class="tile" data-i="${i}"><b>${n}</b>${p}${cm&&got(n)?'<em>✓</em>':''}</button>`}).join('');
+  $('page').innerHTML=`<header><button data-go="close">‹</button><h2>Algorithms</h2><button data-method="1" style="margin-left:auto">ROUX</button>${cm?`<select id="filter" style="margin-left:0">${['All','Learned','Not learned'].map(o=>`<option${o===filter?' selected':''}>${o}</option>`).join('')}</select>`:''}</header><nav>${rnav()}</nav>${cm?`<p class="count">${list.filter(c=>got(c[0])).length}/${list.length}</p>`:''}<div class="grid">${tiles||'<p>None yet.</p>'}</div>`;
+};
+casePage=i=>{
+  if(!roux()||(tab!=='cmll'&&tab!=='lse'))return case28(i);
+  const [n,alg,p]=listOf()[i],id=tab+n,cm=tab==='cmll';cur={i,f2l:true,id,alg};
+  const r=db.algo[id]||{seen:0,ok:0,best:0},t=[...(r.t||[])].sort((a,b)=>a-b),box=(h,v)=>`<div class="st">${h}<b>${v}</b></div>`;
+  $('page').innerHTML=`<header><button data-go="${tab}">‹</button><h2>${n}</h2></header><div class="hero">${p.replace(/width="\d+" height="\d+"/,cm?'width="120" height="120"':'width="180" height="90"')}<span><button class="plus" data-do="setup">+</button><br>Setup</span></div><div class="two"><button data-do="demo">Demo</button><button data-do="practice">Practice</button>${cm?box('Best time',r.best?fmt(r.best):'-')+box('Median time',t.length?fmt(t[t.length>>1]):'-')+box('Encounter',r.seen+' times')+box('Percentage',r.seen?Math.round(100*r.ok/r.seen)+'%':'-'):''}</div>${cm?'<button class="reset" data-wipe="1">Reset Statistic</button>':''}<p id="info"></p><h2>Algorithm</h2><button class="wide alg on">${r.star===alg?'<i class="star">★</i>':''}${alg}</button>`;
 };
 next();show();
 </script>
