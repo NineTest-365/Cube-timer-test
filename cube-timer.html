@@ -59,6 +59,8 @@ body.practice #hints b{display:block;font-size:15px;margin:8px 0 6px;color:#aaa}
 #dnf{background:none;border:0;padding:12px}#cross{display:block;width:100%}body.practice #hints .undo{font-size:18px;color:#e5484d}
 .lesson{text-align:left;margin:10px 4px;color:#ccc;line-height:1.5}
 #page header h2{font-size:18px}#page header button,#page header select{padding:8px}
+#hints.has{display:grid;grid-template-columns:32% 1fr;column-gap:8px;align-items:center}#hints.has .pv{grid-column:1;grid-row:1/span 4;width:100%;max-height:130px}#hints.has>:not(.pv){grid-column:2}body.practice #hints.has p{font-size:22px}
+#hints.adv{text-align:center}#hints.adv .pv{display:block;margin:6px auto;width:150px;height:140px}
 </style>
 <div id="bar"><span id="name"></span><span class="r"><button id="btn"></button><button id="more" aria-label="Menu">⋮</button></span>
 <div id="menu" hidden><button data-a="cube">Reset cube</button><button data-a="gyro">Reset gyro</button><button data-a="off">Disconnect</button><button data-a="algo">Algorithm</button><button data-a="set">Settings</button></div></div>
@@ -424,7 +426,7 @@ function convert(alg){
     else if(c==='r'){face('L',m,i);rot('R',m)}
     else if(c==='l'){face('R',m,i);rot('L',m)}
     else if(c==='f'){face('B',m,i);rot('F',m)}
-    else if(c==='M'){face('R',m,i);face('L',inv(m),i);rot('R',inv(m))}
+    else if(c==='M'){for(let k=0;k<(m==='2'?2:1);k++){const q=m==='2'?'':m;face('R',q,i);face('L',inv(q),i);rot('R',inv(q))}}
     else face(c,m,i);
   });
   return out;
@@ -1476,5 +1478,107 @@ $('page').onclick=e=>{
   const b=e.target.closest('button');if(!b?.dataset.log)return clickL(e);
   $('page').innerHTML=`<header><button data-go="settings">‹</button><h2>Move log</h2></header><p class="lesson">Newest first: time, turn, cube counter.</p><pre style="text-align:left">${moveLog.slice().reverse().join('\n')||'No turns yet.'}</pre>`;
 };
+// M, E and M2 arrive from the cube as two opposite face turns, in either order
+const OPP={U:'D',D:'U',R:'L',L:'R',F:'B',B:'F'};
+function push(stack,f,a){
+  // merge with an earlier turn of the same face if only opposite-face turns are in between
+  for(let i=stack.length-1;i>=0;i--){
+    if(stack[i][0]===f){stack[i][1]=(stack[i][1]+a)%4;if(!stack[i][1])stack.splice(i,1);return}
+    if(stack[i][0]!==OPP[f])break;
+  }
+  stack.push([f,a]);
+}
+// the opposite-face turn that may come first: find it a few places ahead and move it up
+function bringUp(list,at,f,face){
+  if(!list[at]||face(list[at])===f||OPP[f]!==face(list[at]))return;
+  for(let j=at+1;j<list.length&&j<at+4;j++){
+    if(face(list[j])===f){list.splice(at,0,...list.splice(j,1));return}
+    if(face(list[j])!==OPP[f])return;
+  }
+}
+// undo list, with slice pairs written as M
+function undoText(stack,letter){
+  const out=[],w=stack.map(([f,a])=>[letter(f),4-a]).reverse();
+  for(let i=0;i<w.length;i++){
+    const [f,a]=w[i],n=w[i+1],r=f==='R'?a:n&&n[0]==='R'?n[1]:0,l=f==='L'?a:n&&n[0]==='L'?n[1]:0;
+    if(n&&r&&l&&(r+l)%4===0){out.push(name('M',r));i++}else out.push(name(f,a));
+  }
+  return out.join(' ');
+}
+const plainTrack=track;
+track=m=>{
+  if(!wrong.length&&!part)bringUp(seq,done,m[0],x=>x[0]);
+  const before=wrong.map(w=>[...w]);plainTrack(m);
+  // the earlier tracker only merged with the last wrong turn
+  if(wrong.length>before.length&&before.length){const merged=before;push(merged,m[0],amt(m));wrong=merged;paint()}
+};
+stepMove=m=>{
+  const s=cur24;if(!s)return;
+  moved=true;
+  const f=m[0],a=amt(m);
+  if(!s.wrong.length&&!s.part)bringUp(s.list,s.at,f,x=>x.m[0]);
+  const want=s.list[s.at];
+  if(!s.wrong.length&&want&&want.m[0]===f){s.part=(s.part+a)%4;if(s.part===amt(want.m)){s.at++;s.part=0}}
+  else push(s.wrong,f,a);
+  if(reached(s)||(!s.wrong.length&&s.at>=s.list.length))makeStep();
+  paintStep();
+};
+// picture beside each step (all but the cross)
+const PAINT={U:'#fff',D:'#ffd500',F:'#009b48',B:'#0046ad',R:'#b71234',L:'#ff5800'};
+function stepPic(s){
+  const C=handCube(),inv=faceMap(),colour=v=>inv[letterAt(v)];
+  const piece=p=>C.filter(t=>eq(t.p,p)).map(t=>colour(t.h)).sort().join('');
+  const at=(p,n)=>C.find(t=>eq(t.p,p)&&eq(t.n,n)),rect=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${f}"/>`;
+  const block=BLOCKS.find(b=>s.name.endsWith(b[0]));
+  if(s.kind==='pair'||block){
+    let want;
+    if(block)want=block[1].map(([p])=>p.map((v,i)=>v?colour([0,0,0].map((_,j)=>j===i?v:0)):'').join('').split('').sort().join(''));
+    else{const c=s.colours.map(x=>inv[Object.keys(TINT).find(k=>TINT[k]===x)]||null),pair=s.colours.map(x=>Object.keys(TINT).find(k=>TINT[k]===x));want=[[...pair,inv.D].sort().join(''),[...pair].sort().join('')]}
+    const faces3=[[[42,2],[13,7],[-13,7]],[[3,23],[13,7],[0,15]],[[42,44],[13,-7],[0,15]]];
+    const cells=[[],[],[]];
+    for(const z of[-1,0,1])for(const x of[-1,0,1])cells[0].push([[x,1,z],Fv.U]);
+    for(const y of[1,0,-1])for(const x of[-1,0,1])cells[1].push([[x,y,1],Fv.F]);
+    for(const y of[1,0,-1])for(const z of[1,0,-1])cells[2].push([[1,y,z],Fv.R]);
+    return '<svg class="pv" viewBox="0 0 84 90">'+cells.map((list,f)=>{const [o,u,v]=faces3[f];return list.map(([p,n],k)=>{
+      const i=k%3,j=k/3|0,pt=(a,b)=>[o[0]+u[0]*(i+a)+v[0]*(j+b),o[1]+u[1]*(i+a)+v[1]*(j+b)].join(' ');
+      const show=size(p)===1||want.includes(piece(p));
+      return `<path d="M${pt(0,0)}L${pt(1,0)}L${pt(1,1)}L${pt(0,1)}Z" fill="${show?PAINT[colour(at(p,n).h)]:'#555'}" stroke="#111" stroke-width="2"/>`}).join('')}).join('')+'</svg>';
+  }
+  if(s.name==='EO'||s.name==='UL/UR'||s.name==='Last 4'){
+    let h='<svg class="pv" viewBox="0 0 58 124">';
+    [1,-1].forEach((y,j)=>{for(const x of[-1,0,1])for(const z of[-1,0,1]){const t=at([x,y,z],[0,y,0]);h+=rect((x+1)*20,((y===1?z:-z)+1)*20+j*66,18,18,PAINT[colour(t.h)])}});
+    return h+'</svg>';
+  }
+  return '<svg class="pv" viewBox="0 0 84 84">'+DATA.pos.map(([p,n])=>{
+    const t=at(p,n),up=t.h[1]===1,f=s.kind==='oll'?(up?'#ffd500':'#555'):s.name==='CMLL'&&size(p)!==3?'#555':PAINT[colour(t.h)];
+    const x=12+(p[0]+1)*20,z=12+(p[2]+1)*20;
+    return n[1]?rect(x,z,19,19,f):n[0]?rect(n[0]<0?2:74,z,8,19,f):rect(x,n[2]<0?2:74,19,8,f);
+  }).join('')+rect(32,32,19,19,PAINT[colour(Fv.U)])+'</svg>';
+}
+const plainPaint=paintStep;
+paintStep=()=>{
+  plainPaint();
+  const s=cur24,box=$('hints');if(!box)return;
+  if(s.wrong.length){const inv=faceMap();box.querySelector('.undo').textContent='Undo '+undoText(s.wrong,f=>Object.keys(inv).find(k=>inv[k]===f))}
+  if(s.kind!=='cross'&&s.text){box.classList.add('has');box.insertAdjacentHTML('afterbegin',stepPic(s))}
+};
+// F2L steps are named by their colours (front colour first), and practice has two tiers
+const LETTER={U:'W',D:'Y',F:'G',B:'B',R:'R',L:'O'},ORDER='GBROWY';
+const pairName=s=>s.colours.map(c=>LETTER[Object.keys(TINT).find(k=>TINT[k]===c)]).sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b)).join('');
+const paint31=paintStep;
+paintStep=()=>{
+  paint31();
+  const s=cur24,box=$('hints');if(!box)return;
+  if(s.kind==='pair')box.querySelector('b').textContent=pairName(s);
+  if(db.tier!=='advanced')return;
+  const pic=box.querySelector('.pv');
+  box.classList.remove('has');box.classList.add('adv');
+  box.querySelector('p:not(.undo)')?.remove();box.querySelector('.undo')?.remove();
+  if(pic)box.querySelector('b').remove();
+};
+const set31=setPage;
+setPage=()=>{set31();$('page').insertAdjacentHTML('beforeend',`<h3>Practice Level</h3><select id="tier" style="display:block;width:100%">${[['beginner','Beginner'],['advanced','Advanced']].map(([v,t])=>`<option value="${v}"${(db.tier||'beginner')===v?' selected':''}>${t}</option>`).join('')}</select>`)};
+const change31=$('page').onchange;
+$('page').onchange=e=>{if(e.target.id!=='tier')return change31(e);db.tier=e.target.value;save();if(state==='practice'&&cur24)paintStep()};
 next();show();
 </script>
